@@ -44,6 +44,14 @@ const plight = new THREE.PointLight(0xffe2b8, 7, 10, 1.4);
 scene.add(amb, hemi, plight);
 const LIGHTS = [[amb, 0.75], [hemi, 1.1], [plight, 7]];
 
+// фонарик (после того как погас свет). Не в инвентаре, включается клавишей F.
+const flashlight = new THREE.SpotLight(0xfff0d8, 0, 22, 0.5, 0.55, 1.2);
+flashlight.position.set(0.18, -0.12, 0);
+const flashTarget = new THREE.Object3D();
+flashTarget.position.set(0.05, -0.3, -5);
+camera.add(flashlight, flashTarget);
+flashlight.target = flashTarget;
+
 let resOverride = null;
 function resize() {
   const h = resOverride || RES[settings.quality] || RES.retro;
@@ -224,8 +232,9 @@ function newGame() {
   Object.assign(G, {
     mode: 'play', time: 0, visited: 0, passed: 0, started: 0, timers: [],
     runNoiseT: 0, lightsOff: 0, screamT: 0, seatTarget: null, slot: 0, introPlayed: false,
-    inv: [null, null, null], notebookGiven: false,
+    inv: [null, null, null], notebookGiven: false, dark: false,
   });
+  setFlash(false);
   refreshInv();
   setLights(1);
   resOverride = null; resize();
@@ -241,10 +250,21 @@ function newGame() {
   lockPointer();
 }
 
+// k — яркость 0..1; после превращения школа тёмная (CFG.DARK)
 function setLights(k) {
-  for (const [l, base] of LIGHTS) l.intensity = base * k;
-  level.lampMat.color.setScalar(k > 0.5 ? 1 : 0.08);
-  audio.setHum(k > 0.5 ? 1 : 0);
+  const m = k * (G.dark ? CFG.DARK : 1);
+  for (const [l, base] of LIGHTS) l.intensity = base * m;
+  if (G.dark) plight.intensity = 0;
+  level.lampMat.color.setScalar(m > 0.5 ? 1 : 0.08);
+  audio.setHum(m > 0.5 ? 1 : 0);
+  const fog = G.dark ? 0x040404 : FOG;
+  scene.fog.color.setHex(fog); scene.background.setHex(fog);
+  scene.fog.near = G.dark ? 3 : 6; scene.fog.far = G.dark ? 20 : 25;
+}
+
+function setFlash(on) {
+  G.flashOn = on;
+  flashlight.intensity = on ? CFG.FLASH_POWER : 0;
 }
 
 // ---------- захват мыши и пауза ----------
@@ -490,7 +510,12 @@ function transformation(c) {
     audio.distantSteps();     // вдали тяжёлые шаги
   });
   after(2.7, () => {
+    // свет больше не включится — дальше игрок с фонариком
+    G.dark = true;
     setLights(1);
+    setFlash(true);
+    audio.click();
+    after(0.6, () => ui.hint('Свет погас. [F] Фонарик', 5));
     G.glitchScreen = null;
     c.screen.draw(c.state);
     verity.becomeEvil(player.pos); // игрок превращения не видит
@@ -584,6 +609,7 @@ function finishGame(kind) {
   document.body.classList.add('cut');
   $('skipHint').classList.toggle('hidden', !G.canSkip);
   if (document.pointerLockElement) document.exitPointerLock();
+  if (G.dark) setFlash(true);
   cut.start(kind);
 }
 
@@ -641,6 +667,7 @@ window.addEventListener('keydown', (e) => {
   if (G.mode !== 'play') return;
   if (e.code === 'KeyE') interact();
   if (e.code === 'KeyQ') useNotebook();
+  if (e.code === 'KeyF' && G.dark) { setFlash(!G.flashOn); audio.click(); }
   if (e.code === 'Digit1') selectSlot(0);
   if (e.code === 'Digit2') selectSlot(1);
   if (e.code === 'Digit3') selectSlot(2);
@@ -759,6 +786,7 @@ function update(dt) {
   if (memeGuy.update(dt) === 'meme') verity.hear(memeGuy.pos, CFG.NOISE_MEME);
   pushOut(memeGuy.pos, 0.35); pushOut(hamster.pos, 0.35);
 
+  verity.sight = !G.dark ? CFG.SIGHT_DIST : G.flashOn ? CFG.SIGHT_FLASH : CFG.SIGHT_DARK;
   if (G.mode !== 'event') {
     const res = verity.update(dt, player, G.time);
     if (res === 'caught') { startScream(); return; }
@@ -802,6 +830,6 @@ requestAnimationFrame(frame);
 
 // Отладка: ?debug в адресе — доступ из консоли (window.VT)
 if (DEBUG) {
-  window.VT = { G, level, hamster, memeGuy, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook,
+  window.VT = { G, level, hamster, memeGuy, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook, setLights, setFlash,
     tp(x, z, yaw) { player.pos.set(x, 0, z); if (yaw !== undefined) player.yaw = yaw; } };
 }

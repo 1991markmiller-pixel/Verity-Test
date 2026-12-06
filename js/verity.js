@@ -37,6 +37,7 @@ export class Verity {
     this.lastStepSign = 1;
     this.squash = 1;
     this.frozen = false;
+    this.sight = CFG.SIGHT_DIST;
   }
 
   get speed() {
@@ -162,7 +163,7 @@ export class Verity {
       this.doorTimer -= dt;
     } else {
       // видит игрока рядом — идёт прямо на него
-      this.seesPlayer = this.canSee(player.pos, CFG.SIGHT_DIST);
+      this.seesPlayer = this.canSee(player.pos, this.sight);
       if (this.seesPlayer) {
         this.lastKnown = { x: player.pos.x, z: player.pos.z };
         this.wandering = false; this.searching = false;
