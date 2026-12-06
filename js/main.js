@@ -573,6 +573,8 @@ function finishGame(kind) {
     if (!(best <= G.time)) localStorage.setItem('verity_best', String(G.time));
   } catch (e) { /* нет доступа */ }
   G.mode = 'cutscene';
+  G.paused = false;  // катсцена идёт, даже если игра была на паузе
+  ui.hideScreens();
   G.endKind = kind;
   G.canSkip = seenEndings().includes(kind);
   quiz.close();
