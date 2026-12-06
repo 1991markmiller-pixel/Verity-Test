@@ -15,6 +15,7 @@ import * as TX from './textures.js';
 import { ITEMS, WorldItems, ThrownCat, notebookIcon } from './items.js';
 import { Hamster, MemeGuy } from './npcs.js';
 import { Cutscenes, ENDING_TITLES } from './cutscenes.js';
+import { Dialog, VERITY_TALK } from './dialog.js';
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const $ = (id) => document.getElementById(id);
@@ -75,6 +76,7 @@ const nav = new NavGraph(level);
 const player = new Player(camera, level, audio);
 const verity = new Verity(scene, level, nav, audio);
 const quiz = new Quiz(audio);
+const dialog = new Dialog(audio);
 const ui = new UI();
 const worldItems = new WorldItems();
 const hamster = new Hamster(scene, level, nav, audio);
@@ -228,11 +230,12 @@ function newGame() {
   for (const c of cats) scene.remove(c.obj);
   cats = [];
   quiz.close();
+  dialog.close();
   quiz.resetBank();
   Object.assign(G, {
     mode: 'play', time: 0, visited: 0, passed: 0, started: 0, timers: [],
     runNoiseT: 0, lightsOff: 0, screamT: 0, seatTarget: null, slot: 0, introPlayed: false,
-    inv: [null, null, null], notebookGiven: false, dark: false,
+    inv: [null, null, null], notebookGiven: false, dark: false, talked: false,
   });
   setFlash(false);
   refreshInv();
@@ -277,7 +280,7 @@ function lockPointer() {
   } catch (e) { ui.show('resume'); }
   // страховка: если браузер молча не захватил мышь
   setTimeout(() => {
-    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event', 'hamster'].includes(G.mode)
+    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)
       && $('pause').classList.contains('hidden')) ui.show('resume');
   }, 1500);
 }
@@ -286,13 +289,13 @@ document.addEventListener('pointerlockchange', () => {
   if (locked) {
     G.paused = false;
     ui.hideScreens();
-  } else if (['play', 'quiz', 'event', 'hamster'].includes(G.mode)) {
+  } else if (['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)) {
     G.paused = true;
     ui.show('pause');
   }
 });
 document.addEventListener('pointerlockerror', () => {
-  if (['play', 'quiz', 'event', 'hamster'].includes(G.mode)) ui.show('resume');
+  if (['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)) ui.show('resume');
 });
 $('resume').addEventListener('click', () => lockPointer());
 
@@ -312,6 +315,8 @@ function findInteract() {
     if (score < bestScore) { bestScore = score; best = obj; }
   };
   for (const d of level.doors) consider({ type: 'door', d }, d.x, 1.2, d.z, 2.4);
+  // добрую Verity можно один раз за игру расспросить
+  if (verity.phase === 'good' && !G.talked) consider({ type: 'verity' }, verity.pos.x, 0.5, verity.pos.z, 2.8);
   for (const c of computers) {
     if (!lineClear(ex, ez, c.sx + 0.25, c.sz, level.wallBoxes, 0)) continue;
     consider({ type: 'pc', c }, c.sx, c.sy, c.sz, 2.1);
@@ -334,6 +339,7 @@ function promptFor(it) {
     return it.d.isOpen ? '[E] Закрыть дверь' : '[E] Открыть дверь';
   }
   if (it.type === 'pc') return it.c.state === 'idle' ? '[E] Пройти тест' : 'Тест уже пройден';
+  if (it.type === 'verity') return '[E] Поговорить';
   if (it.type === 'item') return ITEMS[it.it.type].take;
   return '';
 }
@@ -357,6 +363,8 @@ function interact() {
     level.setDoor(d, !d.isOpen);
     audio.doorCreak({ x: d.x, y: 1.2, z: d.z }, false);
     verity.hear({ x: d.x, z: d.z }, CFG.NOISE_DOOR);
+  } else if (it.type === 'verity') {
+    startTalk();
   } else if (it.type === 'pc') {
     if (it.c.state !== 'idle') return;
     startComputer(it.c);
@@ -418,6 +426,19 @@ function giveNotebook() {
 function itemPrompt() {
   const t = G.inv[G.slot];
   return t ? ITEMS[t].use : '';
+}
+
+// ---------- разговор с доброй Verity (один раз за игру) ----------
+function startTalk() {
+  G.mode = 'talk';
+  G.talked = true; // возобновить разговор нельзя
+  player.seated = { lookX: verity.pos.x, lookY: 0.55, lookZ: verity.pos.z, sit: false };
+  ui.clearMessages();
+  dialog.open(VERITY_TALK, () => {
+    if (G.mode !== 'talk') return;
+    player.seated = null;
+    G.mode = 'play';
+  });
 }
 
 // ---------- Хомяк ----------
@@ -638,6 +659,7 @@ function showEnding(kind) {
 function toMenu() {
   G.mode = 'menu';
   quiz.close();
+  dialog.close();
   cut.cleanup();
   audio.stopMusic();
   audio.stopAll();
@@ -659,6 +681,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (G.paused) return;
+  if (G.mode === 'talk') { dialog.key(e.code); return; }
   if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) {
     if (e.code === 'Digit1' || e.code === 'Numpad1') quiz.key(0);
     if (e.code === 'Digit2' || e.code === 'Numpad2') quiz.key(1);
@@ -676,13 +699,15 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 document.addEventListener('mousemove', (e) => {
   if (G.paused || (document.pointerLockElement !== canvas && !DEBUG)) return;
-  if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.moveCursor(e.movementX, e.movementY);
+  if (G.mode === 'talk') dialog.moveCursor(e.movementX, e.movementY);
+  else if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.moveCursor(e.movementX, e.movementY);
   else if (G.mode === 'play') player.look(e.movementX, e.movementY, settings.sens / 6);
 });
 document.addEventListener('mousedown', (e) => {
   if (G.paused || document.pointerLockElement !== canvas) return;
   if (e.button !== 0) return;
-  if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.click();
+  if (G.mode === 'talk') dialog.click();
+  else if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.click();
   else if (G.mode === 'play') useItem();
 });
 window.addEventListener('wheel', (e) => {
@@ -757,6 +782,7 @@ function update(dt) {
   level.updateDoors(dt);
   level.updateRoomVisibility(player.pos.x, player.pos.z);
   quiz.update(dt);
+  dialog.update(dt);
   if (G.glitchScreen) G.glitchScreen.screen.draw('glitch');
   for (const c of computers) if (c.state === 'idle' && c.room.group.visible) c.screen.draw('idle', G.time);
 
