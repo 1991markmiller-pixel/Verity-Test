@@ -50,6 +50,17 @@ export class AudioSys {
     // необязательные файлы (вертолёт, взрыв, дверь) подгружаются позже, в катсценах
     const optional = ['goodHelicopter', 'goodExplosion', 'badDoorBreak'];
     for (const [k, p] of Object.entries(ASSETS.audio)) if (!optional.includes(k)) this.loading[k] = this.load(k, p);
+    this.loadMemes();
+  }
+
+  // meme_1.mp3, meme_2.mp3, ... — до первого отсутствующего
+  async loadMemes() {
+    this.memes = [];
+    for (let n = 1; n < 50; n++) {
+      const b = await this.load('meme' + n, ASSETS.memePattern(n));
+      if (!b) break;
+      this.memes.push('meme' + n);
+    }
   }
 
   makeNoise(sec) {
@@ -207,6 +218,51 @@ export class AudioSys {
     };
     const p = this.loading && this.loading.verityIntro;
     if (p && !this.buffers.verityIntro) p.then(go); else go();
+  }
+
+  // ---------- звуки Версии 2 ----------
+  pickup() {
+    this.tone({ f: 520, f2: 900, type: 'square', dur: 0.1, vol: 0.1 });
+    this.tone({ f: 1040, type: 'square', dur: 0.08, vol: 0.08, delay: 0.08 });
+  }
+  gulp() {
+    this.noise({ dur: 0.12, vol: 0.2, f: 1800, q: 2 }); // пшик банки
+    for (let i = 0; i < 3; i++) this.tone({ f: 220, f2: 110, dur: 0.12, vol: 0.25, delay: 0.25 + i * 0.22 });
+  }
+  meow(pos) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(500, t); o.frequency.linearRampToValueAtTime(820, t + 0.18); o.frequency.linearRampToValueAtTime(420, t + 0.55);
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
+    bp.frequency.setValueAtTime(900, t); bp.frequency.linearRampToValueAtTime(1600, t + 0.2); bp.frequency.linearRampToValueAtTime(700, t + 0.55);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(bp); bp.connect(g); g.connect(this.out(pos, 3));
+    o.start(t); o.stop(t + 0.65);
+  }
+  hiss(pos) {
+    this.noise({ dur: 0.9, vol: 0.5, type: 'highpass', f: 2500, q: 0.7, att: 0.03, pos, ref: 4 });
+    this.tone({ f: 300, f2: 180, type: 'sawtooth', dur: 0.25, vol: 0.15, pos, ref: 4 });
+  }
+  squeak(pos) { // писк Хомяка «пи-пи!»
+    for (let i = 0; i < 2; i++) this.tone({ f: 1900, f2: 2600, type: 'square', dur: 0.09, vol: 0.18, delay: i * 0.16, pos, ref: 3 });
+  }
+  sadSqueak(pos) {
+    this.tone({ f: 1800, f2: 900, type: 'square', dur: 0.4, vol: 0.16, pos, ref: 3 });
+  }
+  seed() { // хрум семечки
+    for (let i = 0; i < 3; i++) this.noise({ dur: 0.05, vol: 0.25, f: 3000, q: 1.5, delay: i * 0.09 });
+  }
+  meme(pos) { // случайный мемный звук; нет файлов — синтез
+    if (this.memes && this.memes.length) {
+      const k = this.memes[(Math.random() * this.memes.length) | 0];
+      if (this.playFile(k, { pos, vol: 1, ref: 5 })) return;
+    }
+    const r = (Math.random() * 3) | 0;
+    if (r === 0) [392, 370, 349, 311].forEach((f, i) => this.tone({ f, f2: f * 0.97, type: 'sawtooth', dur: i === 3 ? 0.9 : 0.3, vol: 0.18, delay: i * 0.32, pos, ref: 5 })); // грустный тромбон
+    else if (r === 1) this.tone({ f: 120, f2: 900, type: 'sine', dur: 0.5, vol: 0.35, pos, ref: 5 });                                                    // «бо-ой-нг»
+    else for (let i = 0; i < 3; i++) this.tone({ f: 466, type: 'sawtooth', dur: 0.22, vol: 0.25, delay: i * 0.26, pos, ref: 5 });                      // дудка
   }
 
   // гул ламп — тихий фон

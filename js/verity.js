@@ -188,6 +188,8 @@ export class Verity {
     this.squash += ((nearDoor ? 0.8 : 1) - this.squash) * Math.min(1, dt * 6);
     this.evil.scale.set(1, this.squash, 1);
     const s = animateEvil(this.evil, dt, moveSpeed);
+    if (this.stunned > 0) this.evil.userData.head.rotation.y = Math.sin(t * 25) * 0.35; // оглушена котиком
+    else this.evil.userData.head.rotation.y = 0;
     if (moveSpeed > 0 && Math.sign(s) !== this.lastStepSign) {
       this.lastStepSign = Math.sign(s);
       this.audio.verityStep({ x: this.pos.x, y: 0.2, z: this.pos.z });

@@ -65,6 +65,27 @@ export class UI {
   }
 
   selectSlot(i) { this.slots.forEach((s, k) => s.classList.toggle('sel', k === i)); }
+
+  // inv: массив из 3 типов предметов или null; defs: описание предметов
+  setInventory(inv, defs, notebookSrc) {
+    this.slots.forEach((slot, k) => {
+      const type = inv[k];
+      if (slot.dataset.type === (type || '')) return;
+      slot.dataset.type = type || '';
+      slot.querySelectorAll('img, .lbl').forEach(e => e.remove());
+      if (!type) return;
+      const lbl = document.createElement('div');
+      lbl.className = 'lbl';
+      lbl.textContent = { energy: 'Энергетик', cat: 'Котик', pen: 'Ручка', notebook: 'Тетрадь' }[type];
+      const src = type === 'notebook' ? notebookSrc : defs[type].icon;
+      if (src) {
+        const img = document.createElement('img');
+        img.src = src;
+        img.onerror = () => { img.remove(); slot.appendChild(lbl); };
+        slot.appendChild(img);
+      } else slot.appendChild(lbl);
+    });
+  }
 }
 
 export function fmtTime(sec) {
