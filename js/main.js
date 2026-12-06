@@ -1,0 +1,600 @@
+// Verity's Tests — главный файл: сцена, игровой цикл, состояния игры.
+import * as THREE from 'three';
+import { CFG, RES } from './config.js';
+import { Level, R_CORR, DESKS_LOCAL } from './map.js';
+import { NavGraph } from './nav.js';
+import { AudioSys } from './audio.js';
+import { Player } from './player.js';
+import { Verity } from './verity.js';
+import { Quiz, tierForComputer } from './quiz.js';
+import { UI, fmtTime } from './ui.js';
+import { setSnapResolution, lambert, basic } from './psx.js';
+import { part, merge } from './geo.js';
+import { lineClear } from './physics.js';
+import * as TX from './textures.js';
+
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const $ = (id) => document.getElementById(id);
+
+// ---------- настройки (хранятся в localStorage) ----------
+const settings = Object.assign(
+  { volume: 80, sens: 6, bright: 100, quality: 'retro' },
+  (() => { try { return JSON.parse(localStorage.getItem('verity_settings') || '{}'); } catch (e) { return {}; } })(),
+);
+const saveSettings = () => { try { localStorage.setItem('verity_settings', JSON.stringify(settings)); } catch (e) { /* нет доступа */ } };
+let sessionBest = null;
+
+// ---------- рендер ----------
+const canvas = $('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+const scene = new THREE.Scene();
+const FOG = 0x16150f;
+scene.background = new THREE.Color(FOG);
+scene.fog = new THREE.Fog(FOG, 6, 25);
+const camera = new THREE.PerspectiveCamera(72, 4 / 3, 0.05, 40);
+scene.add(camera);
+
+const amb = new THREE.AmbientLight(0xc8c2b0, 0.75);
+const hemi = new THREE.HemisphereLight(0xfff0d0, 0x3b3428, 1.1);
+const plight = new THREE.PointLight(0xffe2b8, 7, 10, 1.4);
+scene.add(amb, hemi, plight);
+const LIGHTS = [[amb, 0.75], [hemi, 1.1], [plight, 7]];
+
+let resOverride = null;
+function resize() {
+  const h = resOverride || RES[settings.quality] || RES.retro;
+  const w = Math.round(h * window.innerWidth / window.innerHeight);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  setSnapResolution(w, h);
+}
+window.addEventListener('resize', resize);
+function applySettings() {
+  canvas.style.filter = `brightness(${settings.bright / 100})`;
+  audio.setVolume(settings.volume / 100);
+  resize();
+}
+
+// ---------- мир ----------
+const audio = new AudioSys();
+const level = new Level(scene);
+const nav = new NavGraph(level);
+const player = new Player(camera, level, audio);
+const verity = new Verity(scene, level, nav, audio);
+const quiz = new Quiz(audio);
+const ui = new UI();
+
+// компьютер: общая геометрия корпуса
+const boxG = new THREE.BoxGeometry(1, 1, 1);
+const pcGeo = merge([
+  part(boxG, 0xcfc8b0, -0.08, 0.955, 0, 0, 0, 0, 0.34, 0.36, 0.42),   // монитор
+  part(boxG, 0xb5ae96, -0.17, 0.95, 0, 0, 0, 0, 0.2, 0.26, 0.3),      // задняя часть ЭЛТ
+  part(boxG, 0xa8a18a, -0.08, 0.765, 0, 0, 0, 0, 0.2, 0.03, 0.22),    // подставка
+  part(boxG, 0xd8d2bc, 0.15, 0.762, 0, 0, 0, 0, 0.16, 0.025, 0.42),   // клавиатура
+  part(boxG, 0x3a3a3a, 0.15, 0.776, 0, 0, 0, 0, 0.12, 0.005, 0.38),   // клавиши
+]);
+const pcMat = lambert({ vertexColors: true });
+const screenGeo = new THREE.PlaneGeometry(0.36, 0.27);
+let computers = [];
+
+// стрелки к выходу (появляются после 10-го компьютера)
+const arrows = buildArrows();
+
+function buildArrows() {
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+  const mat = basic({ map: TX.arrowTex(), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
+  const geo = new THREE.PlaneGeometry(0.9, 0.9);
+  const dist = nav.distancesFrom(nav.escapeNode.id);
+  const v = new THREE.Vector3();
+  for (const n of nav.nodes) {
+    if (n.room >= 0 || n === nav.escapeNode || !isFinite(dist[n.id])) continue;
+    let best = null, bd = dist[n.id];
+    for (const e of n.edges) {
+      const m = nav.nodes[e.to];
+      if (m.room >= 0) continue;
+      if (dist[e.to] < bd - 0.01) { bd = dist[e.to]; best = m; }
+    }
+    if (!best) continue;
+    let dx = best.x - n.x, dz = best.z - n.z;
+    const L = Math.hypot(dx, dz); dx /= L; dz /= L;
+    const horiz = Math.abs(dx) > 0.9, vert = Math.abs(dz) > 0.9;
+    if (!horiz && !vert) continue;
+    for (const s of [1, -1]) {
+      const px = vert ? n.x + s * 1.65 : n.x, pz = horiz ? n.z + s * 1.65 : n.z;
+      const ix = vert ? n.x + s * 1.3 : n.x, iz = horiz ? n.z + s * 1.3 : n.z;
+      if (level.regionAt(px, pz) === R_CORR || level.regionAt(ix, iz) !== R_CORR) continue;
+      const a = new THREE.Mesh(geo, mat);
+      a.position.set(vert ? n.x + s * 1.385 : n.x, 1.55, horiz ? n.z + s * 1.385 : n.z);
+      a.rotation.y = horiz ? (s > 0 ? Math.PI : 0) : (s > 0 ? -Math.PI / 2 : Math.PI / 2);
+      a.updateMatrix();
+      v.set(1, 0, 0).applyEuler(a.rotation);
+      if (v.x * dx + v.z * dz < 0) a.rotateZ(Math.PI);
+      group.add(a);
+      break;
+    }
+  }
+  return group;
+}
+
+// ---------- состояние партии ----------
+const G = {
+  mode: 'menu',     // menu | play | quiz | event | scream | dead | end
+  paused: false,
+  time: 0,
+  visited: 0, passed: 0, started: 0,
+  timers: [],
+  runNoiseT: 0,
+  lightsOff: 0,
+  screamT: 0,
+  seatTarget: null,
+  slot: 0,
+  introPlayed: false,
+};
+const after = (sec, fn) => G.timers.push({ t: sec, fn });
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function setupRooms() {
+  for (const c of computers) c.room.group.remove(c.group);
+  computers = [];
+  // раскладка: 6 комп+предмет, 4 комп, 4 предмет, 4 пустых
+  const types = shuffle([
+    ...Array(6).fill('pc+item'), ...Array(4).fill('pc'), ...Array(4).fill('item'), ...Array(4).fill('empty'),
+  ]);
+  level.rooms.forEach((r, i) => {
+    r.content = types[i];
+    r.itemSpot = null;
+    if (r.content.startsWith('pc')) {
+      const k = (Math.random() * DESKS_LOCAL.length) | 0;
+      const desk = r.desks[k];
+      const grp = new THREE.Group();
+      grp.position.set(desk.x, 0, desk.z);
+      grp.add(new THREE.Mesh(pcGeo, pcMat));
+      const screen = TX.makeScreen();
+      screen.draw('idle', 0);
+      const sm = new THREE.Mesh(screenGeo, basic({ map: screen.tex }));
+      sm.position.set(0.092, 0.96, 0); sm.rotation.y = Math.PI / 2;
+      grp.add(sm);
+      r.group.add(grp);
+      computers.push({
+        room: r, desk, group: grp, screen, state: 'idle',
+        sx: desk.x + 0.1, sy: 0.96, sz: desk.z,
+        seatX: desk.x + 0.78, seatZ: desk.z,
+      });
+      // место для предмета (Версия 2): та же или соседняя парта
+      if (r.content === 'pc+item') {
+        const nb = r.desks.filter(d => Math.abs(d.x - desk.x) + Math.abs(d.z - desk.z) <= 2.1 && d !== desk);
+        const d2 = nb.length ? nb[(Math.random() * nb.length) | 0] : desk;
+        r.itemSpot = { x: d2.x, y: 0.78, z: d2 === desk ? desk.z + 0.32 : d2.z };
+      }
+    } else if (r.content === 'item') {
+      // парта у входа или учительский стол
+      const nearDoor = r.desks.filter(d => d.x > r.rx + 5 && Math.abs(d.z - r.doorWallZ) < 3);
+      r.itemSpot = Math.random() < 0.5 && nearDoor.length
+        ? { x: nearDoor[0].x, y: 0.78, z: nearDoor[0].z }
+        : { x: r.teacherDesk.x, y: 0.83, z: r.teacherDesk.z };
+    }
+  });
+}
+
+function newGame() {
+  audio.unlock();
+  audio.stopAll();
+  audio.startHum();
+  level.resetDoors();
+  level.escapeDoor.locked = true;
+  arrows.visible = false;
+  setupRooms();
+  player.reset();
+  verity.reset();
+  quiz.close();
+  quiz.resetBank();
+  Object.assign(G, {
+    mode: 'play', time: 0, visited: 0, passed: 0, started: 0, timers: [],
+    runNoiseT: 0, lightsOff: 0, screamT: 0, seatTarget: null, slot: 0, introPlayed: false,
+  });
+  setLights(1);
+  resOverride = null; resize();
+  $('black').style.opacity = 0; $('noise').style.opacity = 0;
+  document.body.classList.remove('glitch');
+  ui.hideScreens();
+  ui.hudVisible(true);
+  ui.clearMessages();
+  ui.selectSlot(0);
+  ui.setComputers(0, 0, CFG.COMPUTERS);
+  ui.hint('Найди компьютеры в кабинетах. [WASD] Ходить, [Shift] Бежать', 5);
+  after(1.0, () => { if (!G.introPlayed) { G.introPlayed = true; audio.intro({ x: verity.pos.x, y: 0.8, z: verity.pos.z }); } });
+  lockPointer();
+}
+
+function setLights(k) {
+  for (const [l, base] of LIGHTS) l.intensity = base * k;
+  level.lampMat.color.setScalar(k > 0.5 ? 1 : 0.08);
+  audio.setHum(k > 0.5 ? 1 : 0);
+}
+
+// ---------- захват мыши и пауза ----------
+function lockPointer() {
+  if (DEBUG) { G.paused = false; return; }
+  G.paused = true;
+  try {
+    const p = canvas.requestPointerLock();
+    if (p && p.catch) p.catch(() => ui.show('resume'));
+  } catch (e) { ui.show('resume'); }
+  // страховка: если браузер молча не захватил мышь
+  setTimeout(() => {
+    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event'].includes(G.mode)
+      && $('pause').classList.contains('hidden')) ui.show('resume');
+  }, 1500);
+}
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  if (locked) {
+    G.paused = false;
+    ui.hideScreens();
+  } else if (['play', 'quiz', 'event'].includes(G.mode)) {
+    G.paused = true;
+    ui.show('pause');
+  }
+});
+document.addEventListener('pointerlockerror', () => {
+  if (['play', 'quiz', 'event'].includes(G.mode)) ui.show('resume');
+});
+$('resume').addEventListener('click', () => lockPointer());
+
+// ---------- взаимодействие ----------
+const fwd3 = new THREE.Vector3();
+function findInteract() {
+  camera.getWorldDirection(fwd3);
+  const ex = camera.position.x, ey = camera.position.y, ez = camera.position.z;
+  let best = null, bestScore = Infinity;
+  const consider = (obj, x, y, z, range) => {
+    const dx = x - ex, dy = y - ey, dz = z - ez;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > range) return;
+    const cos = (dx * fwd3.x + dy * fwd3.y + dz * fwd3.z) / d;
+    if (cos < 0.8) return;
+    const score = d * (2 - cos);
+    if (score < bestScore) { bestScore = score; best = obj; }
+  };
+  for (const d of level.doors) consider({ type: 'door', d }, d.x, 1.2, d.z, 2.4);
+  for (const c of computers) {
+    if (!lineClear(ex, ez, c.sx + 0.25, c.sz, level.wallBoxes, 0)) continue;
+    consider({ type: 'pc', c }, c.sx, c.sy, c.sz, 2.1);
+  }
+  return best;
+}
+
+function promptFor(it) {
+  if (!it) return '';
+  if (it.type === 'door') {
+    if (it.d.escape) {
+      if (it.d.locked) return `Выход закрыт. Компьютеры: ${G.visited}/${CFG.COMPUTERS}`;
+      return '[E] Выбраться наружу';
+    }
+    return it.d.isOpen ? '[E] Закрыть дверь' : '[E] Открыть дверь';
+  }
+  if (it.type === 'pc') return it.c.state === 'idle' ? '[E] Пройти тест' : 'Тест уже пройден';
+  return '';
+}
+
+function interact() {
+  if (G.mode !== 'play' || G.paused) return;
+  const it = findInteract();
+  if (!it) return;
+  if (it.type === 'door') {
+    const d = it.d;
+    if (d.escape) {
+      if (d.locked) { ui.toast(`Выход закрыт. Компьютеры: ${G.visited}/${CFG.COMPUTERS}`); return; }
+      finishGame();
+      return;
+    }
+    if (d.isOpen) {
+      // не закрываем дверь, если игрок стоит в проёме
+      const b = d.box, r = CFG.PLAYER_R;
+      if (player.pos.x > b.x0 - r && player.pos.x < b.x1 + r && player.pos.z > b.z0 - r && player.pos.z < b.z1 + r) return;
+    }
+    level.setDoor(d, !d.isOpen);
+    audio.doorCreak({ x: d.x, y: 1.2, z: d.z }, false);
+    verity.hear({ x: d.x, z: d.z }, CFG.NOISE_DOOR);
+  } else if (it.type === 'pc') {
+    if (it.c.state !== 'idle') return;
+    startComputer(it.c);
+  }
+}
+
+function startComputer(c) {
+  G.mode = 'quiz';
+  G.started++;
+  const n = G.started;
+  const first = n === 1;
+  const qs = quiz.makeQuestions(tierForComputer(n), first ? 2 : 3);
+  if (first) qs.push({ prompt: '', word: '', options: ['', ''], correct: -1 });
+  c.state = 'busy'; c.screen.draw('busy');
+  G.seatTarget = { x: c.seatX, z: c.seatZ };
+  player.seated = { lookX: c.sx, lookY: c.sy, lookZ: c.sz };
+  ui.clearMessages();
+  quiz.open({
+    number: n, questions: qs, glitchLast: first,
+    onAnswer: (ok) => {
+      audio.click();
+      verity.hear(player.pos, CFG.NOISE_COMPUTER);
+      if (!ok) verity.addMistake();
+    },
+    onDone: (good) => finishComputer(c, good, first),
+  });
+}
+
+function finishComputer(c, good, first) {
+  if (G.mode !== 'quiz') return; // уже поймали
+  const pass = good >= CFG.PASS_NEED;
+  c.state = pass ? 'pass' : 'fail';
+  G.visited++; if (pass) G.passed++;
+  ui.setComputers(G.visited, G.passed, CFG.COMPUTERS);
+  if (first) { transformation(c); return; }
+  c.screen.draw(c.state);
+  standUp();
+  checkAllDone();
+}
+
+function standUp() {
+  quiz.close();
+  player.seated = null;
+  G.seatTarget = null;
+  G.mode = 'play';
+}
+
+// Момент превращения после первого компьютера (сюжет, не наказание)
+function transformation(c) {
+  G.mode = 'event';
+  $('quiz').classList.add('glitching');
+  document.body.classList.add('glitch');
+  audio.glitch(1.6);
+  G.glitchScreen = c;
+  after(1.5, () => {
+    document.body.classList.remove('glitch');
+    $('quiz').classList.remove('glitching');
+    quiz.close();
+    setLights(0.03);          // на секунду гаснет свет
+    audio.distantSteps();     // вдали тяжёлые шаги
+  });
+  after(2.7, () => {
+    setLights(1);
+    G.glitchScreen = null;
+    c.screen.draw(c.state);
+    verity.becomeEvil(player.pos); // игрок превращения не видит
+    standUp();
+    checkAllDone();
+  });
+}
+
+function checkAllDone() {
+  if (G.visited >= CFG.COMPUTERS && level.escapeDoor.locked) {
+    level.escapeDoor.locked = false;
+    arrows.visible = true;
+    ui.hint('Все тесты пройдены. Найди выход ESCAPE', 6);
+  }
+}
+
+// ---------- скример ----------
+const headPos = new THREE.Vector3();
+function startScream() {
+  G.mode = 'scream';
+  G.screamT = 0;
+  quiz.close();
+  player.seated = null;
+  ui.setPrompt('');
+  ui.hudVisible(false);
+  verity.evil.position.set(verity.pos.x, 0, verity.pos.z);
+  verity.evil.rotation.y = Math.atan2(player.pos.x - verity.pos.x, player.pos.z - verity.pos.z);
+  verity.evil.scale.set(1, 1, 1);
+  verity.evil.updateMatrixWorld(true);
+  verity.headWorld(headPos);
+  G.screamDir = { x: Math.sin(verity.evil.rotation.y), z: Math.cos(verity.evil.rotation.y) };
+  audio.screamer();
+}
+
+function updateScream(dt) {
+  G.screamT += dt;
+  const t = G.screamT;
+  // лицо дёргается вперёд
+  const dist = t < 0.12 ? 0.8 : Math.max(0.36, 0.8 - (t - 0.12) * 3.2);
+  const shake = (t < 0.12 ? 0.005 : 0.03) * (1 + t);
+  camera.position.set(
+    headPos.x + G.screamDir.x * dist + (Math.random() - 0.5) * shake,
+    headPos.y + (Math.random() - 0.5) * shake,
+    headPos.z + G.screamDir.z * dist + (Math.random() - 0.5) * shake,
+  );
+  camera.lookAt(headPos.x, headPos.y, headPos.z);
+  plight.position.copy(camera.position);
+  // помехи и крупные пиксели
+  if (t > 0.25 && resOverride !== 90) { resOverride = 90; resize(); }
+  $('noise').style.opacity = Math.min(0.55, t * 0.8);
+  drawNoise();
+  if (t > 1.5) $('black').style.opacity = 1;
+  if (t > 2.0) die();
+}
+
+const noiseCtx = $('noise').getContext('2d');
+const noiseImg = noiseCtx.createImageData(160, 90);
+function drawNoise() {
+  const d = noiseImg.data;
+  for (let i = 0; i < d.length; i += 4) { const v = Math.random() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  noiseCtx.putImageData(noiseImg, 0, 0);
+}
+
+function die() {
+  G.mode = 'dead';
+  resOverride = null; resize();
+  $('noise').style.opacity = 0;
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('deathStats').innerHTML = `Время: ${fmtTime(G.time)}<br>Засчитано компьютеров: ${G.passed}/${CFG.COMPUTERS}`;
+  ui.show('death');
+}
+
+// Выход через ESCAPE. Катсцены концовок — в Версии 3, пока простой экран.
+function finishGame() {
+  G.mode = 'end';
+  ui.hudVisible(false);
+  if (document.pointerLockElement) document.exitPointerLock();
+  const good = G.passed >= 7;
+  if (sessionBest === null || G.time < sessionBest) sessionBest = G.time;
+  try {
+    const best = parseFloat(localStorage.getItem('verity_best'));
+    if (!(best <= G.time)) localStorage.setItem('verity_best', String(G.time));
+  } catch (e) { /* нет доступа */ }
+  $('endTitle').textContent = good ? 'ХОРОШАЯ КОНЦОВКА' : 'ПЛОХАЯ КОНЦОВКА';
+  $('endStats').innerHTML = `Время: ${fmtTime(G.time)}<br>Засчитано компьютеров: ${G.passed}/${CFG.COMPUTERS}`
+    + `<br>Лучшее время за сессию: ${fmtTime(sessionBest)}`
+    + '<br><span style="opacity:.6;font-size:15px">Катсцены концовок появятся в Версии 3</span>';
+  ui.show('ending');
+}
+
+function toMenu() {
+  G.mode = 'menu';
+  quiz.close();
+  audio.stopAll();
+  ui.hudVisible(false);
+  if (document.pointerLockElement) document.exitPointerLock();
+  ui.show('menu');
+}
+
+// ---------- ввод ----------
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (G.paused) return;
+  if (G.mode === 'quiz' && quiz.active) {
+    if (e.code === 'Digit1' || e.code === 'Numpad1') quiz.key(0);
+    if (e.code === 'Digit2' || e.code === 'Numpad2') quiz.key(1);
+    return;
+  }
+  if (G.mode !== 'play') return;
+  if (e.code === 'KeyE') interact();
+  if (e.code === 'Digit1') selectSlot(0);
+  if (e.code === 'Digit2') selectSlot(1);
+  if (e.code === 'Digit3') selectSlot(2);
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+document.addEventListener('mousemove', (e) => {
+  if (G.paused || (document.pointerLockElement !== canvas && !DEBUG)) return;
+  if (G.mode === 'quiz' && quiz.active) quiz.moveCursor(e.movementX, e.movementY);
+  else if (G.mode === 'play') player.look(e.movementX, e.movementY, settings.sens / 6);
+});
+document.addEventListener('mousedown', (e) => {
+  if (G.paused || document.pointerLockElement !== canvas) return;
+  if (e.button === 0 && G.mode === 'quiz' && quiz.active) quiz.click();
+  // ЛКМ — использовать предмет (Версия 2)
+});
+window.addEventListener('wheel', (e) => {
+  if (G.mode !== 'play' || G.paused) return;
+  selectSlot((G.slot + (e.deltaY > 0 ? 1 : 2)) % 3);
+}, { passive: true });
+function selectSlot(i) { G.slot = i; ui.selectSlot(i); }
+
+// ---------- кнопки меню ----------
+let settingsFrom = 'menu';
+$('bPlay').addEventListener('click', () => { audio.unlock(); applySettings(); newGame(); });
+$('bSettings').addEventListener('click', () => { settingsFrom = 'menu'; openSettings(); });
+$('bPauseSettings').addEventListener('click', () => { settingsFrom = 'pause'; openSettings(); });
+$('bBack').addEventListener('click', () => ui.show(settingsFrom));
+$('bResume').addEventListener('click', () => lockPointer());
+$('bToMenu').addEventListener('click', toMenu);
+$('bRetry').addEventListener('click', newGame);
+$('bDeathMenu').addEventListener('click', toMenu);
+$('bAgain').addEventListener('click', newGame);
+$('bEndMenu').addEventListener('click', toMenu);
+function openSettings() {
+  $('sVol').value = settings.volume; $('sSens').value = settings.sens;
+  $('sBright').value = settings.bright; $('sQuality').value = settings.quality;
+  ui.show('settings');
+}
+for (const [id, key, num] of [['sVol', 'volume', 1], ['sSens', 'sens', 1], ['sBright', 'bright', 1], ['sQuality', 'quality', 0]]) {
+  $(id).addEventListener('input', (e) => {
+    settings[key] = num ? Number(e.target.value) : e.target.value;
+    saveSettings(); applySettings();
+  });
+}
+
+// ---------- игровой цикл ----------
+function update(dt) {
+  ui.update(dt);
+  if (G.mode === 'menu' || G.mode === 'dead' || G.mode === 'end') return;
+  if (G.paused) return;
+  if (G.mode === 'scream') { updateScream(dt); return; }
+
+  G.time += dt;
+  for (let i = G.timers.length - 1; i >= 0; i--) {
+    const tm = G.timers[i];
+    tm.t -= dt;
+    if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); }
+  }
+
+  // садимся за компьютер плавно
+  if (G.seatTarget) {
+    const k = Math.min(1, dt * 8);
+    player.pos.x += (G.seatTarget.x - player.pos.x) * k;
+    player.pos.z += (G.seatTarget.z - player.pos.z) * k;
+  }
+  player.update(dt, keys, G.mode === 'play');
+  plight.position.set(player.pos.x, 2.4, player.pos.z);
+  if (player.events.length) {
+    for (const ev of player.events) if (ev === 'tired') ui.toast('Ты выдохся!', 2, true);
+    player.events.length = 0;
+  }
+  // бег рядом с Verity — шум
+  G.runNoiseT -= dt;
+  if (player.running && G.runNoiseT <= 0) {
+    G.runNoiseT = 0.5;
+    verity.hear(player.pos, CFG.NOISE_RUN);
+  }
+
+  level.updateDoors(dt);
+  level.updateRoomVisibility(player.pos.x, player.pos.z);
+  quiz.update(dt);
+  if (G.glitchScreen) G.glitchScreen.screen.draw('glitch');
+  for (const c of computers) if (c.state === 'idle' && c.room.group.visible) c.screen.draw('idle', G.time);
+
+  if (G.mode !== 'event') {
+    const res = verity.update(dt, player, G.time);
+    if (res === 'caught') { startScream(); return; }
+  }
+
+  // интерфейс
+  ui.setStamina(player.stamina, player.runLocked, player.boost);
+  ui.setPrompt(G.mode === 'play' ? promptFor(findInteract()) : '');
+  camera.getWorldDirection(fwd3);
+  audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd3.x, fwd3.z);
+}
+
+let last = performance.now();
+let idleFrame = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  if (G.mode === 'menu') {
+    // меню: сцену не рисуем (экономим батарею)
+    if (idleFrame++ % 30 === 0) renderer.clear();
+    return;
+  }
+  renderer.render(scene, camera);
+}
+
+// ---------- старт ----------
+applySettings();
+ui.show('menu');
+ui.hudVisible(false);
+requestAnimationFrame(frame);
+
+// Отладка: ?debug в адресе — доступ из консоли (window.VT)
+if (DEBUG) {
+  window.VT = { G, level, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact,
+    tp(x, z, yaw) { player.pos.set(x, 0, z); if (yaw !== undefined) player.yaw = yaw; } };
+}
