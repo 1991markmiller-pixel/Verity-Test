@@ -95,21 +95,35 @@ export function buildEvilVerity() {
   return root;
 }
 
-// Анимация походки злой Verity
+// Анимация походки злой Verity: размашистые шаги, болтающиеся руки,
+// раскачивание тела и резкие подёргивания головы.
 export function animateEvil(model, dt, moveSpeed) {
   const u = model.userData;
   u.t += dt;
-  u.phase += moveSpeed * dt * 2.1;
-  const sw = Math.min(1, moveSpeed / 3);
-  const s = Math.sin(u.phase);
+  u.phase += moveSpeed * dt * 1.75;              // шаги длиннее и реже
+  const sw = Math.min(1, moveSpeed / 3);         // 0 — стоит, 1 — идёт в полную силу
+  const s = Math.sin(u.phase), c = Math.cos(u.phase);
   for (let i = 0; i < 2; i++) {
     const k = i === 0 ? 1 : -1;
-    u.legs[i].hip.rotation.x = s * 0.55 * k * sw;
-    u.legs[i].knee.rotation.x = Math.max(0, Math.sin(u.phase + (k > 0 ? 0 : Math.PI) + 1.2)) * 0.8 * sw;
-    u.arms[i].shoulder.rotation.x = -s * 0.4 * k * sw + Math.sin(u.t * 1.3 + i) * 0.04;
-    u.arms[i].elbow.rotation.x = -0.15 - 0.2 * sw;
+    // ноги: широкий шаг, колено высоко поднимается
+    u.legs[i].hip.rotation.x = s * 0.85 * k * sw;
+    u.legs[i].hip.rotation.z = 0.07 * k * sw;
+    u.legs[i].knee.rotation.x = Math.max(0, Math.sin(u.phase + (k > 0 ? 0 : Math.PI) + 1.2)) * 1.35 * sw;
+    // руки: длинные, тянутся вперёд и болтаются, локти «щёлкают»
+    const flail = Math.sin(u.phase * 2 + i * 1.7 + u.t * 1.3);
+    u.arms[i].shoulder.rotation.x = -s * 0.95 * k * sw - 0.35 * sw + Math.sin(u.t * 1.3 + i) * 0.04;
+    u.arms[i].shoulder.rotation.z = 0.08 * k + (0.22 + 0.12 * Math.abs(s)) * k * sw;
+    u.arms[i].elbow.rotation.x = -0.15 - (0.35 + 0.35 * (0.5 + 0.5 * flail)) * sw;
   }
-  // жуткое покачивание головы
-  u.head.rotation.z = Math.sin(u.t * 0.9) * 0.16 + (Math.random() < 0.01 ? (Math.random() - 0.5) * 0.4 : 0);
+  // тело переваливается с ноги на ногу и подпрыгивает на каждом шаге
+  model.rotation.z = s * 0.08 * sw;
+  model.position.y = Math.abs(c) * 0.06 * sw;
+  // голова: кивает в такт шагам и иногда резко дёргается
+  if (!u.twitch) u.twitch = { z: 0, x: 0 };
+  if (Math.random() < dt * (0.6 + 1.6 * sw)) { u.twitch.z = (Math.random() - 0.5) * 0.9; u.twitch.x = (Math.random() - 0.5) * 0.5; }
+  const decay = Math.min(1, dt * 6);
+  u.twitch.z -= u.twitch.z * decay; u.twitch.x -= u.twitch.x * decay;
+  u.head.rotation.z = Math.sin(u.t * 0.9) * 0.16 + u.twitch.z;
+  u.head.rotation.x = -0.18 + Math.abs(s) * 0.14 * sw + u.twitch.x;
   return s;
 }
