@@ -109,7 +109,8 @@ export class Quiz {
     this.o = opts;
     this.qi = 0; this.good = 0;
     this.active = true; this.locked = false;
-    this.el.classList.remove('hidden', 'glitching', 'q-pass', 'q-fail');
+    this.el.classList.remove('hidden', 'glitching', 'q-pass', 'q-fail', 'hamster');
+    if (opts.cls) this.el.classList.add(opts.cls);
     this.cx = window.innerWidth / 2; this.cy = window.innerHeight * 0.62;
     this.cursor.classList.remove('hidden');
     this.moveCursor(0, 0);
@@ -126,7 +127,7 @@ export class Quiz {
 
   show() {
     const q = this.o.questions[this.qi];
-    this.head.textContent = `КОМПЬЮТЕР №${this.o.number} · ВОПРОС ${this.qi + 1}/${this.o.questions.length}`;
+    this.head.textContent = this.o.head || `КОМПЬЮТЕР №${this.o.number} · ВОПРОС ${this.qi + 1}/${this.o.questions.length}`;
     this.fb.textContent = '';
     this.opts.forEach(b => b.classList.remove('right', 'wrong', 'hover'));
     if (this.isGlitchQ()) {
@@ -195,7 +196,7 @@ export class Quiz {
       if (!this.active) return;
       this.qi++;
       if (this.qi < this.o.questions.length) { this.show(); return; }
-      if (this.o.glitchLast) { this.o.onDone(this.good); return; }
+      if (this.o.glitchLast || this.o.noSummary) { this.o.onDone(this.good); return; }
       const pass = this.good >= 2;
       this.el.classList.add(pass ? 'q-pass' : 'q-fail');
       this.prompt.textContent = pass ? 'ТЕСТ ЗАСЧИТАН' : 'ТЕСТ НЕ ЗАСЧИТАН';

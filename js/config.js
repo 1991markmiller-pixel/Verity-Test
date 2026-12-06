@@ -29,6 +29,8 @@ export const CFG = {
   NOISE_DOOR: 18,         // радиусы, на которых Verity слышит шум
   NOISE_RUN: 14,
   NOISE_COMPUTER: 24,
+  NOISE_HAMSTER: 16,      // писк Хомяка
+  NOISE_MEME: 22,         // мемные звуки
 
   COMPUTERS: 10,
   QUESTIONS_PER_PC: 3,

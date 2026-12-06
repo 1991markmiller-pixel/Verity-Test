@@ -50,6 +50,17 @@ export class AudioSys {
     // необязательные файлы (вертолёт, взрыв, дверь) подгружаются позже, в катсценах
     const optional = ['goodHelicopter', 'goodExplosion', 'badDoorBreak'];
     for (const [k, p] of Object.entries(ASSETS.audio)) if (!optional.includes(k)) this.loading[k] = this.load(k, p);
+    this.loadMemes();
+  }
+
+  // meme_1.mp3, meme_2.mp3, ... — до первого отсутствующего
+  async loadMemes() {
+    this.memes = [];
+    for (let n = 1; n < 50; n++) {
+      const b = await this.load('meme' + n, ASSETS.memePattern(n));
+      if (!b) break;
+      this.memes.push('meme' + n);
+    }
   }
 
   makeNoise(sec) {
@@ -95,7 +106,11 @@ export class AudioSys {
     const g = this.ctx.createGain(); g.gain.value = vol;
     src.connect(g); g.connect(this.out(pos, ref));
     src.start();
-    return { src, gain: g };
+    const h = { src, gain: g, name };
+    this.active = this.active || new Set();
+    this.active.add(h);
+    src.onended = () => this.active.delete(h);
+    return h;
   }
 
   // ---------- кирпичики синтеза ----------
@@ -209,6 +224,51 @@ export class AudioSys {
     if (p && !this.buffers.verityIntro) p.then(go); else go();
   }
 
+  // ---------- звуки Версии 2 ----------
+  pickup() {
+    this.tone({ f: 520, f2: 900, type: 'square', dur: 0.1, vol: 0.1 });
+    this.tone({ f: 1040, type: 'square', dur: 0.08, vol: 0.08, delay: 0.08 });
+  }
+  gulp() {
+    this.noise({ dur: 0.12, vol: 0.2, f: 1800, q: 2 }); // пшик банки
+    for (let i = 0; i < 3; i++) this.tone({ f: 220, f2: 110, dur: 0.12, vol: 0.25, delay: 0.25 + i * 0.22 });
+  }
+  meow(pos) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(500, t); o.frequency.linearRampToValueAtTime(820, t + 0.18); o.frequency.linearRampToValueAtTime(420, t + 0.55);
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
+    bp.frequency.setValueAtTime(900, t); bp.frequency.linearRampToValueAtTime(1600, t + 0.2); bp.frequency.linearRampToValueAtTime(700, t + 0.55);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(bp); bp.connect(g); g.connect(this.out(pos, 3));
+    o.start(t); o.stop(t + 0.65);
+  }
+  hiss(pos) {
+    this.noise({ dur: 0.9, vol: 0.5, type: 'highpass', f: 2500, q: 0.7, att: 0.03, pos, ref: 4 });
+    this.tone({ f: 300, f2: 180, type: 'sawtooth', dur: 0.25, vol: 0.15, pos, ref: 4 });
+  }
+  squeak(pos) { // писк Хомяка «пи-пи!»
+    for (let i = 0; i < 2; i++) this.tone({ f: 1900, f2: 2600, type: 'square', dur: 0.09, vol: 0.18, delay: i * 0.16, pos, ref: 3 });
+  }
+  sadSqueak(pos) {
+    this.tone({ f: 1800, f2: 900, type: 'square', dur: 0.4, vol: 0.16, pos, ref: 3 });
+  }
+  seed() { // хрум семечки
+    for (let i = 0; i < 3; i++) this.noise({ dur: 0.05, vol: 0.25, f: 3000, q: 1.5, delay: i * 0.09 });
+  }
+  meme(pos) { // случайный мемный звук; нет файлов — синтез
+    if (this.memes && this.memes.length) {
+      const k = this.memes[(Math.random() * this.memes.length) | 0];
+      if (this.playFile(k, { pos, vol: 1, ref: 5 })) return;
+    }
+    const r = (Math.random() * 3) | 0;
+    if (r === 0) [392, 370, 349, 311].forEach((f, i) => this.tone({ f, f2: f * 0.97, type: 'sawtooth', dur: i === 3 ? 0.9 : 0.3, vol: 0.18, delay: i * 0.32, pos, ref: 5 })); // грустный тромбон
+    else if (r === 1) this.tone({ f: 120, f2: 900, type: 'sine', dur: 0.5, vol: 0.35, pos, ref: 5 });                                                    // «бо-ой-нг»
+    else for (let i = 0; i < 3; i++) this.tone({ f: 466, type: 'sawtooth', dur: 0.22, vol: 0.25, delay: i * 0.26, pos, ref: 5 });                      // дудка
+  }
+
   // гул ламп — тихий фон
   startHum() {
     if (!this.ctx || this.loops.hum) return;
@@ -221,7 +281,128 @@ export class AudioSys {
     this.loops.hum = { g, stop: () => { o1.stop(); o2.stop(); } };
   }
   setHum(v) { if (this.loops.hum) this.loops.hum.g.gain.setTargetAtTime(0.025 * v, this.ctx.currentTime, 0.05); }
+  stopFiles() {
+    if (!this.active) return;
+    for (const h of this.active) { try { h.src.stop(); } catch (e) { /* уже */ } }
+    this.active.clear();
+  }
+  fadeOut(h, sec) {
+    if (!h || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    h.gain.gain.setValueAtTime(h.gain.gain.value, t);
+    h.gain.gain.linearRampToValueAtTime(0.0001, t + sec);
+    setTimeout(() => { try { h.src.stop(); } catch (e) { /* уже */ } }, sec * 1000 + 50);
+  }
+  // музыка концовок (своя, не останавливается вместе со звуками)
+  playMusic(name) {
+    this.stopMusic();
+    if (!this.ctx) return;
+    const go = () => {
+      if (!this.buffers[name]) return;
+      const src = this.ctx.createBufferSource(); src.buffer = this.buffers[name]; src.loop = true;
+      const g = this.ctx.createGain(); g.gain.value = 0.8;
+      src.connect(g); g.connect(this.master); src.start();
+      this.music = { src, gain: g, name };
+    };
+    const p = this.loading && this.loading[name];
+    if (!this.buffers[name] && p) p.then(() => { if (this.wantMusic === name) go(); });
+    this.wantMusic = name;
+    go();
+  }
+  stopMusic() {
+    this.wantMusic = null;
+    if (this.music) { try { this.music.src.stop(); } catch (e) { /* уже */ } this.music = null; }
+  }
+  // необязательный файл: загрузить по требованию
+  ensure(name) {
+    if (!this.ctx || this.buffers[name] || (this.loading && this.loading[name])) return;
+    this.loading[name] = this.load(name, ASSETS.audio[name]);
+  }
+
+  // ---------- звуки катсцен ----------
+  thud(vol = 0.7, pos = null) {
+    this.tone({ f: 90, f2: 35, dur: 0.35, vol, pos });
+    this.noise({ dur: 0.15, vol: vol * 0.5, f: 400, q: 0.8, pos });
+  }
+  whoosh() { this.noise({ dur: 0.5, vol: 0.3, f: 300, f2: 2500, q: 1.5, att: 0.15 }); }
+  spinUp() {
+    this.tone({ f: 60, f2: 900, type: 'sawtooth', dur: 2.6, vol: 0.16, att: 0.4 });
+    this.noise({ dur: 2.6, vol: 0.12, f: 400, f2: 3000, q: 3, att: 0.5 });
+  }
+  minigun(sec) { // если файла нет — синтез очереди
+    const h = this.playFile('goodMinigun', { vol: 1 });
+    if (h) return h;
+    for (let t = 0; t < sec; t += 0.045) this.noise({ dur: 0.04, vol: 0.35, f: 1200, q: 0.6, delay: t });
+    return null;
+  }
+  helicopter() {
+    this.ensure('goodHelicopter');
+    const h = this.playFile('goodHelicopter', { vol: 1, loop: true });
+    if (h) return h;
+    // синтез: шум, «рубленый» с частотой лопастей
+    const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+    const g = this.ctx.createGain(); g.gain.value = 0;
+    const lfo = this.ctx.createOscillator(); lfo.frequency.value = 11; lfo.type = 'square';
+    const lg = this.ctx.createGain(); lg.gain.value = 0.25;
+    const master = this.ctx.createGain(); master.gain.value = 0.8;
+    lfo.connect(lg); lg.connect(g.gain);
+    src.connect(lp); lp.connect(g); g.connect(master); master.connect(this.master);
+    src.start(); lfo.start();
+    const handle = { src, gain: master, name: 'heli' };
+    this.active = this.active || new Set(); this.active.add(handle);
+    handle.stopAll = () => { try { src.stop(); lfo.stop(); } catch (e) { /* уже */ } };
+    src.onended = () => { try { lfo.stop(); } catch (e) { /* уже */ } };
+    return handle;
+  }
+  explosion() {
+    this.ensure('goodExplosion');
+    if (this.playFile('goodExplosion', { vol: 1 })) return;
+    this.tone({ f: 70, f2: 20, dur: 2.5, vol: 0.9, att: 0.01 });
+    this.noise({ dur: 2.8, vol: 0.7, type: 'lowpass', f: 1800, f2: 120, q: 0.5, att: 0.01 });
+    this.noise({ dur: 0.4, vol: 0.5, type: 'highpass', f: 2000, q: 0.5 });
+  }
+  doorBreak() {
+    this.ensure('badDoorBreak');
+    if (this.playFile('badDoorBreak', { vol: 1 })) return;
+    this.thud(0.9);
+    this.noise({ dur: 0.7, vol: 0.5, f: 900, q: 0.5, att: 0.005 });
+    for (let i = 0; i < 6; i++) this.noise({ dur: 0.06, vol: 0.3, f: 1500 + Math.random() * 2000, q: 2, delay: 0.1 + Math.random() * 0.5 });
+  }
+  sobs(pos, count = 4) {
+    for (let i = 0; i < count; i++) {
+      const d = i * 1.1 + Math.random() * 0.3;
+      this.noise({ dur: 0.35, vol: 0.18, f: 900, q: 3, att: 0.08, delay: d, pos });
+      this.tone({ f: 420, f2: 300, type: 'triangle', dur: 0.3, vol: 0.06, delay: d + 0.05, pos });
+      this.noise({ dur: 0.2, vol: 0.12, f: 1400, q: 4, att: 0.05, delay: d + 0.45, pos });
+    }
+  }
+  scratch(dur = 0.6) { // скрип пера
+    for (let t = 0; t < dur; t += 0.05) this.noise({ dur: 0.06, vol: 0.12, type: 'highpass', f: 3500 + Math.random() * 2000, q: 2, delay: t });
+  }
+  rumble() {
+    this.tone({ f: 40, f2: 30, dur: 2.5, vol: 0.6, att: 0.4 });
+    this.noise({ dur: 2.5, vol: 0.3, type: 'lowpass', f: 200, q: 0.5, att: 0.5 });
+    for (let i = 0; i < 5; i++) this.noise({ dur: 0.08, vol: 0.25, f: 2500, q: 3, delay: 0.4 + i * 0.35 });
+  }
+  dissolve() {
+    for (let i = 0; i < 16; i++) this.tone({ f: 600 + i * 90 + Math.random() * 60, type: 'sine', dur: 0.5, vol: 0.06, delay: i * 0.25 });
+    this.noise({ dur: 4, vol: 0.12, type: 'highpass', f: 4000, q: 0.5, att: 1 });
+  }
+  lampPop(pos) {
+    this.noise({ dur: 0.08, vol: 0.5, type: 'highpass', f: 2500, q: 0.5, pos });
+    for (let i = 0; i < 5; i++) this.tone({ f: 3000 + Math.random() * 3000, type: 'sine', dur: 0.08, vol: 0.06, delay: 0.05 + i * 0.05, pos });
+  }
+  shyScream(vol = 1) { // крик Скромника; нет файла — синтез
+    const h = this.playFile('badScream', { vol });
+    if (h) return h;
+    this.tone({ f: 700, f2: 1100, type: 'sawtooth', dur: 2.5, vol: 0.3 * vol, att: 0.1 });
+    this.noise({ dur: 2.5, vol: 0.3 * vol, f: 1500, q: 2, att: 0.1 });
+    return null;
+  }
+
   stopAll() {
+    this.stopFiles();
     for (const k of Object.keys(this.loops)) { try { this.loops[k].stop(); } catch (e) { /* уже остановлен */ } delete this.loops[k]; }
   }
 }

@@ -54,9 +54,10 @@ export class NavGraph {
     }
   }
 
-  nearest(x, z, needSight = true) {
+  nearest(x, z, needSight = true, corridorOnly = false) {
     let best = null, bd = Infinity;
-    const list = this.nodes.map(n => [n, (n.x - x) ** 2 + (n.z - z) ** 2]).sort((p, q) => p[1] - q[1]);
+    const src = corridorOnly ? this.nodes.filter(n => n.room < 0) : this.nodes;
+    const list = src.map(n => [n, (n.x - x) ** 2 + (n.z - z) ** 2]).sort((p, q) => p[1] - q[1]);
     for (let k = 0; k < Math.min(list.length, 12); k++) {
       const [n, d2] = list[k];
       if (!needSight || lineClear(x, z, n.x, n.z, this.level.wallBoxes, 0.05)) return n;
@@ -66,7 +67,7 @@ export class NavGraph {
   }
 
   // A*: возвращает массив { node, door } от start до goal (start не входит)
-  path(startId, goalId) {
+  path(startId, goalId, corridorOnly = false) {
     if (startId === goalId) return [];
     const N = this.nodes.length;
     const g = new Float32Array(N).fill(Infinity);
@@ -88,6 +89,7 @@ export class NavGraph {
       closed[cur] = 1;
       for (const e of this.nodes[cur].edges) {
         if (closed[e.to]) continue;
+        if (corridorOnly && this.nodes[e.to].room >= 0 && e.to !== goalId) continue;
         const ng = g[cur] + e.cost + (e.door && !e.door.isOpen ? 1.5 : 0);
         if (ng < g[e.to]) {
           g[e.to] = ng; f[e.to] = ng + h(this.nodes[e.to]);

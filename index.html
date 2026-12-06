@@ -30,7 +30,9 @@
   .slot { width: 62px; height: 62px; border: 2px solid rgba(232,226,200,.5); background: rgba(0,0,0,.5);
     position: relative; }
   .slot.sel { border-color: #ffe27a; box-shadow: 0 0 0 2px rgba(255,226,122,.3); }
-  .slot .n { position: absolute; left: 4px; top: 2px; font-size: 12px; opacity: .7; }
+  .slot .n { position: absolute; left: 4px; top: 2px; font-size: 12px; opacity: .7; z-index: 1; text-shadow: 1px 1px 0 #000; }
+  .slot img { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); object-fit: cover; image-rendering: auto; }
+  .slot .lbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; text-align: center; }
   #prompt { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); font-size: 20px;
     text-shadow: 2px 2px 0 #000; white-space: nowrap; }
   .key { display: inline-block; border: 2px solid #e8e2c8; padding: 0 7px; margin-right: 6px;
@@ -65,6 +67,12 @@
   #quiz.q-pass .q-prompt { color: #7dff9e; font-size: 28px; font-weight: bold; }
   #quiz.q-fail .q-prompt { color: #ff7d7d; font-size: 28px; font-weight: bold; }
   #quiz.q-pass .q-opts, #quiz.q-fail .q-opts { visibility: hidden; }
+  #quiz.hamster { background: #3a2a2e; border-color: #e8c8cc; box-shadow: 0 0 0 4px #8a6a70, 0 0 50px rgba(255,180,200,.3); color: #ffe0e6; }
+  #quiz.hamster .q-word { font-size: 26px; }
+  #quiz.hamster .opt { background: #5a3a42; border-color: #ffb0c0; }
+  #quiz.hamster .opt.hover { background: #7a4a56; }
+  #quiz.hamster .opt.right { background: #1d7a3a; border-color: #7dff9e; }
+  #quiz.hamster .opt.wrong { background: #8a1f1f; border-color: #ff7d7d; }
   #quiz.broken { background: #1a0b2a; color: #e7b0ff; }
   #quiz.broken .opt { background: #3a1240; border-color: #c46bff; }
   #quiz.glitching { animation: qglitch .09s steps(2) infinite; }
@@ -106,6 +114,16 @@
   .stats { font-size: 20px; line-height: 1.8; margin-bottom: 26px; text-align: center; }
   #death h2 { color: #ff4a3a; font-size: 56px; }
   #resume { cursor: pointer; }
+  /* ---------- катсцены ---------- */
+  #bars .bar { position: fixed; left: 0; right: 0; height: 0; background: #000; transition: height .8s ease; z-index: 15; }
+  #bars .top { top: 0; } #bars .bottom { bottom: 0; }
+  #bars.on .bar { height: 11vh; }
+  #skipHint { position: fixed; right: 24px; bottom: 3.5vh; z-index: 16; font-size: 15px; opacity: .55; }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 16; }
+  body.cut, body.cut #game { cursor: none; }
+  #ending[data-kind=good] h2 { color: #8fdc6a; }
+  #ending[data-kind=bad] h2 { color: #ff4a3a; }
+  #ending[data-kind=secret] h2 { color: #ffe9a0; text-shadow: 0 0 18px rgba(255,240,180,.6); }
 </style>
 <script type="importmap">
   { "imports": { "three": "./js/lib/three.module.min.js" } }
@@ -148,6 +166,9 @@
   <canvas id="noise" width="160" height="90"></canvas>
   <div id="black"></div>
 </div>
+<div id="bars"><div class="bar top"></div><div class="bar bottom"></div></div>
+<div id="skipHint" class="hidden">Пробел — пропустить</div>
+<div id="flash"></div>
 
 <!-- Главное меню -->
 <div id="menu" class="screen">
@@ -189,7 +210,7 @@
   <button class="btn" id="bDeathMenu">Выйти в меню</button>
 </div>
 
-<!-- Концовка (временный экран до Версии 3) -->
+<!-- Экран концовки -->
 <div id="ending" class="screen hidden">
   <h2 id="endTitle"></h2>
   <div class="stats" id="endStats"></div>

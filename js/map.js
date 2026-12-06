@@ -351,6 +351,7 @@ export class Level {
     });
     im.computeBoundingSphere();
     this.scene.add(im);
+    this.lampMesh = im;
     // лампы в кабинетах — часть группы кабинета (скрываются вместе с ним)
     for (const r of this.rooms) {
       const rim = new THREE.InstancedMesh(geo, mat, 2);

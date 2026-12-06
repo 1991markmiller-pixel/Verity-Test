@@ -86,7 +86,7 @@ export class Player {
     }
 
     // ---- камера ----
-    const targetEye = this.seated ? CFG.SIT_EYE : CFG.EYE;
+    const targetEye = this.seated && this.seated.sit !== false ? CFG.SIT_EYE : CFG.EYE;
     this.eye += (targetEye - this.eye) * Math.min(1, dt * 6);
     const bobY = this.moving ? Math.sin(this.bob) * (this.running ? 0.05 : 0.03) : 0;
     this.camera.position.set(this.pos.x, this.eye + bobY, this.pos.z);
