@@ -793,7 +793,7 @@ function update(dt) {
     if (r === 'hit') {
       verity.stunned = 5;
       audio.hiss({ x: verity.pos.x, y: 1.5, z: verity.pos.z });
-      ui.toast('Есть попадание! Verity замерла');
+      ui.toast('Есть пробитие!');
     }
   }
   cats = cats.filter(c => !c.done);
