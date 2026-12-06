@@ -16,8 +16,9 @@ export const CFG = {
   STAM_UNLOCK: 30,      // после нуля бег вернётся с 30%
   TIRED_TIME: 2.0,
 
-  VERITY_SPEED_MIN: 3.4,  // чуть быстрее шага
-  VERITY_SPEED_MAX: 5.0,  // чуть медленнее бега (RUN)
+  VERITY_SPEED_MIN: 3.0,  // как шаг игрока
+  VERITY_SPEED_MAX: 4.6,  // медленнее бега (RUN)
+  GOOD_SCALE: 0.83,       // размер доброй Verity (смайлик ≈1 м)
   SENSE_MAX: 12,          // «чутьё» в начале: раз в 12 сек
   SENSE_MIN: 6,           // в конце: раз в 6 сек
   SENSE_R_MAX: 8,         // чутьё даёт не точку, а район: радиус в начале, м

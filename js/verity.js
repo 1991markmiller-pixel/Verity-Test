@@ -9,6 +9,7 @@ export class Verity {
   constructor(scene, level, nav, audio) {
     this.level = level; this.nav = nav; this.audio = audio;
     this.good = buildGoodVerity();
+    this.good.scale.setScalar(CFG.GOOD_SCALE);
     this.evil = buildEvilVerity();
     scene.add(this.good, this.evil);
     this.pos = new THREE.Vector3();
