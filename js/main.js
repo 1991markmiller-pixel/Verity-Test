@@ -14,6 +14,7 @@ import { lineClear } from './physics.js';
 import * as TX from './textures.js';
 import { ITEMS, WorldItems, ThrownCat, notebookIcon } from './items.js';
 import { Hamster, MemeGuy } from './npcs.js';
+import { Cutscenes, ENDING_TITLES } from './cutscenes.js';
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const $ = (id) => document.getElementById(id);
@@ -127,9 +128,17 @@ function buildArrows() {
   return group;
 }
 
+// катсцены концовок
+const cut = new Cutscenes({
+  scene, camera, level, nav, verity, audio, player, plight,
+  setLights: (k) => setLights(k),
+  hideNpcs: (h) => { hamster.model.visible = !h; memeGuy.model.visible = !h; },
+});
+const seenEndings = () => { try { return JSON.parse(localStorage.getItem('verity_seen') || '[]'); } catch (e) { return []; } };
+
 // ---------- состояние партии ----------
 const G = {
-  mode: 'menu',     // menu | play | quiz | event | scream | dead | end
+  mode: 'menu',     // menu | play | quiz | event | hamster | scream | cutscene | dead | end
   paused: false,
   time: 0,
   visited: 0, passed: 0, started: 0,
@@ -194,7 +203,11 @@ function setupRooms() {
 
 function newGame() {
   audio.unlock();
+  cut.cleanup();
+  audio.stopMusic();
   audio.stopAll();
+  document.body.classList.remove('cut');
+  $('skipHint').classList.add('hidden');
   audio.startHum();
   level.resetDoors();
   level.escapeDoor.locked = true;
@@ -550,28 +563,59 @@ function die() {
   ui.show('death');
 }
 
-// Выход через ESCAPE. Катсцены концовок — в Версии 3, пока простой экран.
+// Конец партии: катсцена концовки, затем экран концовки.
+// kind: 'secret' (тетрадь), иначе по числу засчитанных компьютеров.
 function finishGame(kind) {
-  G.mode = 'end';
-  ui.hudVisible(false);
-  if (document.pointerLockElement) document.exitPointerLock();
   if (!kind) kind = G.passed >= 7 ? 'good' : 'bad';
   if (sessionBest === null || G.time < sessionBest) sessionBest = G.time;
   try {
     const best = parseFloat(localStorage.getItem('verity_best'));
     if (!(best <= G.time)) localStorage.setItem('verity_best', String(G.time));
   } catch (e) { /* нет доступа */ }
-  $('endTitle').textContent = { good: 'ХОРОШАЯ КОНЦОВКА', bad: 'ПЛОХАЯ КОНЦОВКА', secret: 'СЕКРЕТНАЯ КОНЦОВКА' }[kind];
+  G.mode = 'cutscene';
+  G.endKind = kind;
+  G.canSkip = seenEndings().includes(kind);
+  quiz.close();
+  player.seated = null;
+  ui.clearMessages();
+  ui.hudVisible(false);
+  document.body.classList.add('cut');
+  $('skipHint').classList.toggle('hidden', !G.canSkip);
+  if (document.pointerLockElement) document.exitPointerLock();
+  cut.start(kind);
+}
+
+function showEnding(kind) {
+  if (G.mode !== 'cutscene') return;
+  cut.cleanup();
+  audio.stopAll();
+  document.body.classList.remove('cut');
+  $('skipHint').classList.add('hidden');
+  try {
+    const seen = seenEndings();
+    if (!seen.includes(kind)) { seen.push(kind); localStorage.setItem('verity_seen', JSON.stringify(seen)); }
+  } catch (e) { /* нет доступа */ }
+  G.mode = 'end';
+  if (kind === 'good') audio.playMusic('goodMusic');
+  else if (kind === 'bad') audio.playMusic('badMusic');
+  else if (audio.wantMusic !== 'secretMusic') audio.playMusic('secretMusic');
+  $('black').style.opacity = 0;
+  $('ending').dataset.kind = kind;
+  $('endTitle').textContent = ENDING_TITLES[kind];
   $('endStats').innerHTML = `Время: ${fmtTime(G.time)}<br>Засчитано компьютеров: ${G.passed}/${CFG.COMPUTERS}`
-    + `<br>Лучшее время за сессию: ${fmtTime(sessionBest)}`
-    + '<br><span style="opacity:.6;font-size:15px">Катсцены концовок появятся в Версии 3</span>';
+    + `<br>Лучшее время за сессию: ${fmtTime(sessionBest)}`;
   ui.show('ending');
 }
 
 function toMenu() {
   G.mode = 'menu';
   quiz.close();
+  cut.cleanup();
+  audio.stopMusic();
   audio.stopAll();
+  document.body.classList.remove('cut');
+  $('skipHint').classList.add('hidden');
+  $('black').style.opacity = 0;
   ui.hudVisible(false);
   if (document.pointerLockElement) document.exitPointerLock();
   ui.show('menu');
@@ -582,6 +626,10 @@ const keys = {};
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (G.mode === 'cutscene') {
+    if (e.code === 'Space' && G.canSkip) showEnding(G.endKind);
+    return;
+  }
   if (G.paused) return;
   if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) {
     if (e.code === 'Digit1' || e.code === 'Numpad1') quiz.key(0);
@@ -644,6 +692,12 @@ function update(dt) {
   if (G.mode === 'menu' || G.mode === 'dead' || G.mode === 'end') return;
   if (G.paused) return;
   if (G.mode === 'scream') { updateScream(dt); return; }
+  if (G.mode === 'cutscene') {
+    if (cut.update(dt) === 'done') { showEnding(G.endKind); return; }
+    camera.getWorldDirection(fwd3);
+    audio.setListener(camera.position.x, camera.position.y, camera.position.z, fwd3.x, fwd3.z);
+    return;
+  }
 
   G.time += dt;
   for (let i = G.timers.length - 1; i >= 0; i--) {
@@ -734,7 +788,8 @@ function frame(now) {
     if (idleFrame++ % 30 === 0) renderer.clear();
     return;
   }
-  renderer.render(scene, camera);
+  if (cut.renderScene) { camera.updateMatrixWorld(); renderer.render(cut.renderScene, camera); }
+  else renderer.render(scene, camera);
 }
 
 // ---------- старт ----------
@@ -745,6 +800,6 @@ requestAnimationFrame(frame);
 
 // Отладка: ?debug в адресе — доступ из консоли (window.VT)
 if (DEBUG) {
-  window.VT = { G, level, hamster, memeGuy, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact,
+  window.VT = { G, level, hamster, memeGuy, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook,
     tp(x, z, yaw) { player.pos.set(x, 0, z); if (yaw !== undefined) player.yaw = yaw; } };
 }

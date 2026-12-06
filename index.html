@@ -114,6 +114,16 @@
   .stats { font-size: 20px; line-height: 1.8; margin-bottom: 26px; text-align: center; }
   #death h2 { color: #ff4a3a; font-size: 56px; }
   #resume { cursor: pointer; }
+  /* ---------- катсцены ---------- */
+  #bars .bar { position: fixed; left: 0; right: 0; height: 0; background: #000; transition: height .8s ease; z-index: 15; }
+  #bars .top { top: 0; } #bars .bottom { bottom: 0; }
+  #bars.on .bar { height: 11vh; }
+  #skipHint { position: fixed; right: 24px; bottom: 3.5vh; z-index: 16; font-size: 15px; opacity: .55; }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 16; }
+  body.cut, body.cut #game { cursor: none; }
+  #ending[data-kind=good] h2 { color: #8fdc6a; }
+  #ending[data-kind=bad] h2 { color: #ff4a3a; }
+  #ending[data-kind=secret] h2 { color: #ffe9a0; text-shadow: 0 0 18px rgba(255,240,180,.6); }
 </style>
 <script type="importmap">
   { "imports": { "three": "./js/lib/three.module.min.js" } }
@@ -156,6 +166,9 @@
   <canvas id="noise" width="160" height="90"></canvas>
   <div id="black"></div>
 </div>
+<div id="bars"><div class="bar top"></div><div class="bar bottom"></div></div>
+<div id="skipHint" class="hidden">Пробел — пропустить</div>
+<div id="flash"></div>
 
 <!-- Главное меню -->
 <div id="menu" class="screen">
@@ -197,7 +210,7 @@
   <button class="btn" id="bDeathMenu">Выйти в меню</button>
 </div>
 
-<!-- Концовка (временный экран до Версии 3) -->
+<!-- Экран концовки -->
 <div id="ending" class="screen hidden">
   <h2 id="endTitle"></h2>
   <div class="stats" id="endStats"></div>
