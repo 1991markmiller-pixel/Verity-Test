@@ -26,6 +26,7 @@ export class Verity {
     this.path = null; this.pathIdx = 0;
     this.lastKnown = null;
     this.senseTimer = CFG.SENSE_MAX;
+    this.search = null;
     this.repathCd = 0;
     this.needRepath = false;
     this.doorTimer = 0; this.doorWaiting = null;
@@ -45,6 +46,20 @@ export class Verity {
     const k = Math.min(this.mistakes, CFG.MISTAKES_CAP) / CFG.MISTAKES_CAP;
     return CFG.SENSE_MAX - (CFG.SENSE_MAX - CFG.SENSE_MIN) * k;
   }
+  get senseRadius() {
+    const k = Math.min(this.mistakes, CFG.MISTAKES_CAP) / CFG.MISTAKES_CAP;
+    return CFG.SENSE_R_MAX - (CFG.SENSE_R_MAX - CFG.SENSE_R_MIN) * k;
+  }
+
+  // «Чутьё»: Verity узнаёт не точное место игрока, а район вокруг него
+  // и идёт в случайную точку этого района, потом обыскивает его.
+  senseArea(p) {
+    const r = this.senseRadius;
+    const near = this.nav.nodes.filter(n => Math.hypot(n.x - p.x, n.z - p.z) <= r);
+    const n = near.length ? near[(Math.random() * near.length) | 0] : null;
+    this.search = { x: p.x, z: p.z, r, t: CFG.SEARCH_TIME };
+    this.setTarget(n ? { x: n.x, z: n.z } : p);
+  }
 
   addMistake() {
     this.mistakes++;
@@ -59,12 +74,13 @@ export class Verity {
     this.evil.visible = true;
     this.pos.set(VERITY_HOME.x, 0, VERITY_HOME.z);
     this.evil.position.copy(this.pos);
-    this.setTarget(playerPos);
+    this.senseArea(playerPos);
     this.senseTimer = this.senseInterval;
   }
 
   setTarget(p) {
     this.lastKnown = { x: p.x, z: p.z };
+    this.searching = false;
     this.wandering = false;
     this.needRepath = true;
   }
@@ -74,6 +90,7 @@ export class Verity {
     if (this.phase !== 'evil') return false;
     if (Math.hypot(pos.x - this.pos.x, pos.z - this.pos.z) > radius) return false;
     this.setTarget(pos);
+    this.search = { x: pos.x, z: pos.z, r: 3, t: CFG.SEARCH_TIME };
     return true;
   }
 
@@ -99,14 +116,20 @@ export class Verity {
   }
 
   pickWander() {
-    const near = this.nav.nodes.filter(n => {
+    // пока не кончилось время обыска — ходит по точкам подсказанного района
+    const s = this.search && this.search.t > 0 ? this.search : null;
+    let near = s ? this.nav.nodes.filter(n => Math.hypot(n.x - s.x, n.z - s.z) <= s.r + 1.5
+      && Math.hypot(n.x - this.pos.x, n.z - this.pos.z) > 1.5) : [];
+    const searching = near.length > 0;
+    if (!searching) near = this.nav.nodes.filter(n => {
       const d = Math.hypot(n.x - this.pos.x, n.z - this.pos.z);
       return d > 4 && d < 14;
     });
     if (!near.length) return;
     const n = near[(Math.random() * near.length) | 0];
     this.lastKnown = { x: n.x, z: n.z };
-    this.wandering = true;
+    this.wandering = !searching;
+    this.searching = searching;
     this.needRepath = true;
   }
 
@@ -126,8 +149,9 @@ export class Verity {
     this.senseTimer -= dt;
     if (this.senseTimer <= 0) {
       this.senseTimer = this.senseInterval;
-      this.setTarget(player.pos);
+      this.senseArea(player.pos);
     }
+    if (this.search) this.search.t -= dt;
     this.repathCd -= dt;
 
     if (this.stunned > 0) {
@@ -140,7 +164,9 @@ export class Verity {
       this.seesPlayer = this.canSee(player.pos, CFG.SIGHT_DIST);
       if (this.seesPlayer) {
         this.lastKnown = { x: player.pos.x, z: player.pos.z };
-        this.wandering = false;
+        this.wandering = false; this.searching = false;
+        // потеряет из виду — обыщет место, где видела в последний раз
+        this.search = { x: player.pos.x, z: player.pos.z, r: 4, t: CFG.SEARCH_TIME };
       }
       const direct = this.seesPlayer && lineClear(this.pos.x, this.pos.z, player.pos.x, player.pos.z, this.level.colliders, 0.25);
       let tx = null, tz = null;
@@ -171,7 +197,7 @@ export class Verity {
         const dx = tx - this.pos.x, dz = tz - this.pos.z;
         const d = Math.hypot(dx, dz);
         if (d > 0.01) {
-          const sp = this.wandering ? this.speed * 0.6 : this.speed;
+          const sp = this.wandering ? this.speed * 0.6 : this.searching ? this.speed * 0.8 : this.speed;
           const st = Math.min(d, sp * dt);
           this.pos.x += dx / d * st; this.pos.z += dz / d * st;
           moveSpeed = sp;

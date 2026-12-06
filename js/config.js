@@ -18,8 +18,11 @@ export const CFG = {
 
   VERITY_SPEED_MIN: 3.4,  // чуть быстрее шага
   VERITY_SPEED_MAX: 5.0,  // чуть медленнее бега (RUN)
-  SENSE_MAX: 8,           // «чутьё» в начале: раз в 8 сек
-  SENSE_MIN: 3,           // в конце: раз в 3 сек
+  SENSE_MAX: 12,          // «чутьё» в начале: раз в 12 сек
+  SENSE_MIN: 6,           // в конце: раз в 6 сек
+  SENSE_R_MAX: 8,         // чутьё даёт не точку, а район: радиус в начале, м
+  SENSE_R_MIN: 4,         // радиус района в конце, м
+  SEARCH_TIME: 9,         // сколько секунд обыскивает район, потом бродит
   MISTAKES_CAP: 10,       // после стольких ошибок Verity на максимуме
   SIGHT_DIST: 7,          // видит игрока напрямую на этом расстоянии
   CATCH_DIST: 1.05,
@@ -28,7 +31,7 @@ export const CFG = {
 
   NOISE_DOOR: 18,         // радиусы, на которых Verity слышит шум
   NOISE_RUN: 14,
-  NOISE_COMPUTER: 24,
+  NOISE_COMPUTER: 12,     // ответы на компьютере
   NOISE_HAMSTER: 16,      // писк Хомяка
   NOISE_MEME: 22,         // мемные звуки
 
