@@ -1,0 +1,227 @@
+// Звук: файлы автора + синтез через Web Audio API.
+// Если файла нет — играет синтезированная замена или тишина. Игра не ломается.
+import { ASSETS } from '../assets.js';
+
+export class AudioSys {
+  constructor() {
+    this.ctx = null;
+    this.buffers = {};
+    this.volume = 0.8;
+    this.loops = {};
+  }
+
+  // Вызывается после первого клика по «Играть»
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      // «искажение» для момента превращения
+      this.shaper = this.ctx.createWaveShaper();
+      this.shaper.curve = null;
+      this.master.connect(this.shaper);
+      this.shaper.connect(this.ctx.destination);
+      this.noiseBuf = this.makeNoise(2);
+      this.loadAll();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  }
+
+  async load(name, path) {
+    try {
+      const res = await fetch(path);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      const buf = await this.ctx.decodeAudioData(arr);
+      this.buffers[name] = buf;
+      return buf;
+    } catch (e) { return null; }
+  }
+
+  loadAll() {
+    this.loading = {};
+    // необязательные файлы (вертолёт, взрыв, дверь) подгружаются позже, в катсценах
+    const optional = ['goodHelicopter', 'goodExplosion', 'badDoorBreak'];
+    for (const [k, p] of Object.entries(ASSETS.audio)) if (!optional.includes(k)) this.loading[k] = this.load(k, p);
+  }
+
+  makeNoise(sec) {
+    const n = Math.floor(this.ctx.sampleRate * sec);
+    const b = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  }
+
+  // ---------- слушатель и 3D-позиция ----------
+  setListener(x, y, z, fx, fz) {
+    if (!this.ctx) return;
+    const L = this.ctx.listener, t = this.ctx.currentTime;
+    if (L.positionX) {
+      L.positionX.setValueAtTime(x, t); L.positionY.setValueAtTime(y, t); L.positionZ.setValueAtTime(z, t);
+      L.forwardX.setValueAtTime(fx, t); L.forwardY.setValueAtTime(0, t); L.forwardZ.setValueAtTime(fz, t);
+      L.upX.setValueAtTime(0, t); L.upY.setValueAtTime(1, t); L.upZ.setValueAtTime(0, t);
+    } else {
+      L.setPosition(x, y, z); L.setOrientation(fx, 0, fz, 0, 1, 0);
+    }
+  }
+
+  // выход: либо сразу в master, либо через панораму в точке pos
+  out(pos, ref = 2, roll = 1.1) {
+    if (!pos) return this.master;
+    const p = this.ctx.createPanner();
+    p.panningModel = 'equalpower';
+    p.distanceModel = 'inverse';
+    p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 60;
+    if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y ?? 1.5; p.positionZ.value = pos.z; }
+    else p.setPosition(pos.x, pos.y ?? 1.5, pos.z);
+    p.connect(this.master);
+    return p;
+  }
+
+  // проиграть файл; если нет — вернуть false
+  playFile(name, { pos = null, vol = 1, loop = false, ref = 3 } = {}) {
+    if (!this.ctx || !this.buffers[name]) return null;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.buffers[name];
+    src.loop = loop;
+    const g = this.ctx.createGain(); g.gain.value = vol;
+    src.connect(g); g.connect(this.out(pos, ref));
+    src.start();
+    return { src, gain: g };
+  }
+
+  // ---------- кирпичики синтеза ----------
+  tone({ f = 440, f2 = null, type = 'sine', dur = 0.2, vol = 0.3, att = 0.005, pos = null, delay = 0, ref }) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(1, f2), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + att);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.out(pos, ref));
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+
+  noise({ dur = 0.2, vol = 0.3, type = 'bandpass', f = 1000, f2 = null, q = 1, att = 0.005, pos = null, delay = 0, ref }) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    s.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const fl = this.ctx.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); fl.Q.value = q;
+    if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + att);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(fl); fl.connect(g); g.connect(this.out(pos, ref));
+    s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
+  }
+
+  // ---------- звуки игры ----------
+  step(run) { // шаг игрока
+    this.noise({ dur: 0.08, vol: run ? 0.18 : 0.1, f: 600 + Math.random() * 300, q: 0.8 });
+    this.tone({ f: 90, f2: 50, dur: 0.07, vol: run ? 0.12 : 0.07 });
+  }
+  verityStep(pos) { // тяжёлый шаг Verity
+    this.tone({ f: 70, f2: 35, dur: 0.22, vol: 0.55, pos, ref: 4 });
+    this.noise({ dur: 0.12, vol: 0.25, f: 300, q: 1.2, pos, ref: 4 });
+  }
+  distantSteps() { // тяжёлые шаги вдали (момент превращения)
+    for (let i = 0; i < 4; i++) {
+      this.tone({ f: 55, f2: 30, dur: 0.35, vol: 0.35, delay: i * 0.55 });
+      this.noise({ dur: 0.18, vol: 0.12, f: 200, delay: i * 0.55 });
+    }
+  }
+  click() { this.tone({ f: 1400, type: 'square', dur: 0.03, vol: 0.08 }); }
+  correct() {
+    this.tone({ f: 660, type: 'square', dur: 0.12, vol: 0.12 });
+    this.tone({ f: 990, type: 'square', dur: 0.18, vol: 0.12, delay: 0.1 });
+  }
+  wrong() {
+    this.tone({ f: 150, type: 'sawtooth', dur: 0.4, vol: 0.2 });
+    this.tone({ f: 155, type: 'square', dur: 0.4, vol: 0.12 });
+  }
+  pcDone(pass) {
+    if (pass) [523, 659, 784].forEach((f, i) => this.tone({ f, type: 'square', dur: 0.15, vol: 0.1, delay: i * 0.1 }));
+    else [300, 220].forEach((f, i) => this.tone({ f, type: 'sawtooth', dur: 0.25, vol: 0.14, delay: i * 0.18 }));
+  }
+  glitch(dur = 1.4) {
+    if (!this.ctx) return;
+    for (let t = 0; t < dur; t += 0.06 + Math.random() * 0.08) {
+      if (Math.random() < 0.5) this.tone({ f: 80 + Math.random() * 2000, type: 'square', dur: 0.05 + Math.random() * 0.08, vol: 0.12, delay: t });
+      else this.noise({ dur: 0.06, vol: 0.2, f: 200 + Math.random() * 4000, q: 4, delay: t });
+    }
+    this.distort(dur);
+  }
+  distort(dur) {
+    if (!this.ctx) return;
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.round(x * 4) / 4; }
+    this.shaper.curve = curve;
+    setTimeout(() => { if (this.shaper) this.shaper.curve = null; }, dur * 1000);
+  }
+  doorCreak(pos, loud = false) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, dur = loud ? 1.0 : 0.6;
+    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(loud ? 180 : 260, t);
+    o.frequency.linearRampToValueAtTime(loud ? 120 : 340, t + dur);
+    const lfo = this.ctx.createOscillator(); lfo.frequency.value = 23;
+    const lg = this.ctx.createGain(); lg.gain.value = 40;
+    lfo.connect(lg); lg.connect(o.frequency);
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 3;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(loud ? 0.5 : 0.12, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(bp); bp.connect(g); g.connect(this.out(pos, loud ? 5 : 2));
+    o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+    this.tone({ f: 120, f2: 60, dur: 0.12, vol: loud ? 0.4 : 0.15, pos, delay: dur - 0.05 });
+  }
+  breath() { // тяжёлое дыхание
+    for (let i = 0; i < 3; i++) {
+      this.noise({ dur: 0.45, vol: 0.14, f: 700, q: 0.7, att: 0.2, delay: i * 0.75 });
+      this.noise({ dur: 0.3, vol: 0.08, f: 1300, q: 0.7, att: 0.1, delay: i * 0.75 + 0.42 });
+    }
+  }
+  screamer() { // глухой удар + шипение помех, без крика
+    this.tone({ f: 60, f2: 25, dur: 0.6, vol: 0.9 });
+    this.noise({ dur: 1.3, vol: 0.5, type: 'highpass', f: 1500, q: 0.5, att: 0.02 });
+    this.noise({ dur: 1.0, vol: 0.3, f: 400, q: 0.4 });
+  }
+  intro(pos) { // приветствие Verity (или синтез, если файла нет)
+    if (!this.ctx) return;
+    const go = () => {
+      if (this.playFile('verityIntro', { pos, vol: 1, ref: 6 })) return;
+      [523, 659, 784, 659, 1047].forEach((f, i) => this.tone({ f, type: 'triangle', dur: 0.18, vol: 0.2, delay: i * 0.16, pos, ref: 6 }));
+    };
+    const p = this.loading && this.loading.verityIntro;
+    if (p && !this.buffers.verityIntro) p.then(go); else go();
+  }
+
+  // гул ламп — тихий фон
+  startHum() {
+    if (!this.ctx || this.loops.hum) return;
+    const g = this.ctx.createGain(); g.gain.value = 0.025;
+    const o1 = this.ctx.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = 100;
+    const o2 = this.ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 50;
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400;
+    o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(this.master);
+    o1.start(); o2.start();
+    this.loops.hum = { g, stop: () => { o1.stop(); o2.stop(); } };
+  }
+  setHum(v) { if (this.loops.hum) this.loops.hum.g.gain.setTargetAtTime(0.025 * v, this.ctx.currentTime, 0.05); }
+  stopAll() {
+    for (const k of Object.keys(this.loops)) { try { this.loops[k].stop(); } catch (e) { /* уже остановлен */ } delete this.loops[k]; }
+  }
+}

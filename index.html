@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verity's Tests</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    font-family: "Courier New", Consolas, monospace; color: #e8e2c8; user-select: none; }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+    image-rendering: pixelated; image-rendering: crisp-edges; }
+  .hidden { display: none !important; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #pcs { position: absolute; top: 18px; left: 22px; font-size: 22px; font-weight: bold;
+    text-shadow: 2px 2px 0 #000; letter-spacing: 1px; }
+  #pcs small { display: block; font-size: 14px; opacity: .8; font-weight: normal; margin-top: 2px; }
+  #stamWrap { position: absolute; left: 22px; bottom: 26px; width: 240px; }
+  #stamLabel { font-size: 13px; margin-bottom: 4px; text-shadow: 1px 1px 0 #000; }
+  #stam { height: 16px; border: 2px solid #e8e2c8; background: rgba(0,0,0,.55); position: relative; }
+  #stamFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #4ccf5a; }
+  #stamFill.mid { background: #e0c23a; }
+  #stamFill.low { background: #e0453a; animation: blink .35s steps(2) infinite; }
+  #stamFill.boost { background: #46c8ff; }
+  #stamTimer { position: absolute; right: 4px; top: -1px; font-size: 12px; color: #fff; text-shadow: 1px 1px 0 #000; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #inv { position: absolute; right: 22px; bottom: 22px; display: flex; gap: 8px; }
+  .slot { width: 62px; height: 62px; border: 2px solid rgba(232,226,200,.5); background: rgba(0,0,0,.5);
+    position: relative; }
+  .slot.sel { border-color: #ffe27a; box-shadow: 0 0 0 2px rgba(255,226,122,.3); }
+  .slot .n { position: absolute; left: 4px; top: 2px; font-size: 12px; opacity: .7; }
+  #prompt { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); font-size: 20px;
+    text-shadow: 2px 2px 0 #000; white-space: nowrap; }
+  .key { display: inline-block; border: 2px solid #e8e2c8; padding: 0 7px; margin-right: 6px;
+    background: rgba(0,0,0,.6); border-radius: 3px; font-weight: bold; }
+  #toast { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 24px; font-weight: bold;
+    text-shadow: 2px 2px 0 #000; white-space: nowrap; transition: opacity .3s; }
+  #toast.red { color: #ff5a4a; }
+  #hint { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); font-size: 20px;
+    text-shadow: 2px 2px 0 #000; text-align: center; transition: opacity .6s; background: rgba(0,0,0,.4); padding: 10px 18px;
+    white-space: nowrap; }
+  #cross { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+    background: rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+
+  /* ---------- экран компьютера ---------- */
+  #quiz { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(640px, 70vw);
+    background: #0b1f45; border: 10px solid #c9c2a6; border-radius: 10px; padding: 22px 26px 26px;
+    box-shadow: 0 0 0 4px #6d6853, 0 0 60px rgba(80,140,255,.35), inset 0 0 40px rgba(0,0,0,.6);
+    color: #bfe0ff; text-align: center; font-size: 18px; }
+  #quiz::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 2px, transparent 2px 4px); }
+  .q-head { font-size: 13px; opacity: .8; letter-spacing: 1px; margin-bottom: 18px; }
+  .q-prompt { font-size: 18px; min-height: 24px; }
+  .q-word { font-size: 40px; font-weight: bold; color: #fff; margin: 12px 0 22px; min-height: 48px; }
+  .q-opts { display: flex; gap: 18px; justify-content: center; }
+  .opt { flex: 1; font: inherit; font-size: 22px; padding: 14px 10px; color: #fff; background: #163a78;
+    border: 3px solid #6fa4ff; cursor: none; min-height: 62px; }
+  .opt .k { display: inline-block; border: 2px solid #9fc4ff; padding: 0 6px; margin-right: 10px; font-size: 16px; }
+  .opt.hover { background: #2453a5; }
+  .opt.right { background: #1d7a3a; border-color: #7dff9e; }
+  .opt.wrong { background: #8a1f1f; border-color: #ff7d7d; }
+  .q-fb { min-height: 26px; margin-top: 14px; font-size: 20px; font-weight: bold; }
+  #quiz.q-pass .q-prompt { color: #7dff9e; font-size: 28px; font-weight: bold; }
+  #quiz.q-fail .q-prompt { color: #ff7d7d; font-size: 28px; font-weight: bold; }
+  #quiz.q-pass .q-opts, #quiz.q-fail .q-opts { visibility: hidden; }
+  #quiz.broken { background: #1a0b2a; color: #e7b0ff; }
+  #quiz.broken .opt { background: #3a1240; border-color: #c46bff; }
+  #quiz.glitching { animation: qglitch .09s steps(2) infinite; }
+  @keyframes qglitch {
+    0% { transform: translate(-50%,-50%) skewX(8deg); filter: hue-rotate(90deg) contrast(2); }
+    50% { transform: translate(-52%,-49%) skewX(-12deg); filter: invert(1); }
+    100% { transform: translate(-48%,-51%); filter: none; }
+  }
+  #qcursor { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 30;
+    border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 18px solid #fff;
+    margin-left: -9px; filter: drop-shadow(1px 1px 0 #000); rotate: -30deg; transform-origin: 9px 0; }
+
+  /* ---------- эффекты ---------- */
+  #fx { position: fixed; inset: 0; pointer-events: none; }
+  #black { position: absolute; inset: 0; background: #000; opacity: 0; }
+  #noise { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; image-rendering: pixelated; mix-blend-mode: screen; }
+  #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.55) 100%); }
+  body.glitch #game { animation: cglitch .12s steps(2) infinite; }
+  @keyframes cglitch {
+    0% { transform: translate(6px,0); filter: hue-rotate(120deg) saturate(3); }
+    50% { transform: translate(-8px,2px); filter: invert(.8) contrast(2); }
+    100% { transform: translate(0,-3px); }
+  }
+
+  /* ---------- меню ---------- */
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #1a1914 0%, #070706 75%); z-index: 20; }
+  .screen.dim { background: rgba(0,0,0,.72); }
+  h1 { font-size: 64px; margin: 0 0 8px; color: #e6c41f; letter-spacing: 3px; text-shadow: 4px 4px 0 #3a2f05; }
+  h2 { font-size: 40px; margin: 0 0 22px; letter-spacing: 2px; }
+  .sub { opacity: .6; margin-bottom: 40px; }
+  .btn { font: inherit; font-size: 22px; min-width: 280px; padding: 12px 20px; margin: 7px; color: #e8e2c8;
+    background: #1f1d17; border: 2px solid #8a836a; cursor: pointer; }
+  .btn:hover { background: #343026; border-color: #e6c41f; color: #fff; }
+  .controls { margin-top: 40px; font-size: 14px; opacity: .65; text-align: center; line-height: 1.8; }
+  .row { display: flex; align-items: center; justify-content: space-between; width: 520px; margin: 9px 0; font-size: 18px; }
+  .row input[type=range] { width: 200px; accent-color: #e6c41f; }
+  .row select { font: inherit; background: #1f1d17; color: #e8e2c8; border: 2px solid #8a836a; padding: 4px; }
+  .stats { font-size: 20px; line-height: 1.8; margin-bottom: 26px; text-align: center; }
+  #death h2 { color: #ff4a3a; font-size: 56px; }
+  #resume { cursor: pointer; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./js/lib/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="pcs">Компьютеры: 0/10<small>засчитано: 0</small></div>
+  <div id="stamWrap">
+    <div id="stamLabel">ВЫНОСЛИВОСТЬ</div>
+    <div id="stam"><div id="stamFill"></div><div id="stamTimer"></div></div>
+  </div>
+  <div id="inv">
+    <div class="slot sel"><span class="n">1</span></div>
+    <div class="slot"><span class="n">2</span></div>
+    <div class="slot"><span class="n">3</span></div>
+  </div>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="toast"></div>
+  <div id="hint"></div>
+</div>
+
+<div id="quiz" class="hidden">
+  <div class="q-head"></div>
+  <div class="q-prompt"></div>
+  <div class="q-word"></div>
+  <div class="q-opts">
+    <button class="opt"><span class="k">1</span><span class="t"></span></button>
+    <button class="opt"><span class="k">2</span><span class="t"></span></button>
+  </div>
+  <div class="q-fb"></div>
+</div>
+<div id="qcursor" class="hidden"></div>
+
+<div id="fx">
+  <div id="vignette"></div>
+  <canvas id="noise" width="160" height="90"></canvas>
+  <div id="black"></div>
+</div>
+
+<!-- Главное меню -->
+<div id="menu" class="screen">
+  <h1>Verity's Tests</h1>
+  <div class="sub">ответь на все тесты. не попадись.</div>
+  <button class="btn" id="bPlay">Играть</button>
+  <button class="btn" id="bSettings">Настройки</button>
+  <div class="controls">
+    WASD — ходить · Мышь — смотреть · Shift — бежать · E — действие<br>
+    1/2/3 или колёсико — ячейка · ЛКМ — использовать · Q — тетрадь · Esc — пауза<br>
+    В тесте: 1 / 2 или клик
+  </div>
+</div>
+
+<!-- Настройки -->
+<div id="settings" class="screen hidden">
+  <h2>Настройки</h2>
+  <div class="row"><span>Громкость</span><input type="range" id="sVol" min="0" max="100"></div>
+  <div class="row"><span>Чувствительность мыши</span><input type="range" id="sSens" min="1" max="20"></div>
+  <div class="row"><span>Яркость</span><input type="range" id="sBright" min="60" max="160"></div>
+  <div class="row"><span>Качество</span>
+    <select id="sQuality"><option value="retro">Ретро PS2</option><option value="sharp">Чётче</option></select></div>
+  <button class="btn" id="bBack" style="margin-top:24px">Назад</button>
+</div>
+
+<!-- Пауза -->
+<div id="pause" class="screen dim hidden">
+  <h2>Пауза</h2>
+  <button class="btn" id="bResume">Продолжить</button>
+  <button class="btn" id="bPauseSettings">Настройки</button>
+  <button class="btn" id="bToMenu">В главное меню</button>
+</div>
+
+<!-- Смерть -->
+<div id="death" class="screen hidden">
+  <h2>ТЕБЯ ПОЙМАЛИ</h2>
+  <div class="stats" id="deathStats"></div>
+  <button class="btn" id="bRetry">Заново</button>
+  <button class="btn" id="bDeathMenu">Выйти в меню</button>
+</div>
+
+<!-- Концовка (временный экран до Версии 3) -->
+<div id="ending" class="screen hidden">
+  <h2 id="endTitle"></h2>
+  <div class="stats" id="endStats"></div>
+  <button class="btn" id="bAgain">Играть снова</button>
+  <button class="btn" id="bEndMenu">В меню</button>
+</div>
+
+<!-- Если браузер не дал захватить мышь -->
+<div id="resume" class="screen dim hidden">
+  <h2>Кликни, чтобы продолжить</h2>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
