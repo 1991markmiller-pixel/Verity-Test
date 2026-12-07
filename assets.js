@@ -13,8 +13,6 @@ export const ASSETS = {
     goodExplosion: 'audio/good_explosion.mp3',
     badDoorBreak: 'audio/bad_door_break.mp3',
   },
-  // Мемные звуки: meme_1.mp3, meme_2.mp3, ... перебираются до первого отсутствующего.
-  memePattern: (n) => `audio/meme_${n}.mp3`,
   images: {
     verityPhase1: 'images/verity_phase1.jpg',
     verityPhase2: 'images/verity_phase2.jpg',
@@ -22,7 +20,6 @@ export const ASSETS = {
     scp096: 'images/scp096.jpg',
     deity: 'images/deity.jpg',
     hamster: 'images/hamster.jpg',
-    memeguy: 'images/memeguy.jpg',
     itemEnergy: 'images/item_energy.jpg',
     itemCat: 'images/item_cat.jpg',
     itemPen: 'images/item_pen.jpg',

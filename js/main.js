@@ -13,7 +13,7 @@ import { part, merge } from './geo.js';
 import { lineClear } from './physics.js';
 import * as TX from './textures.js';
 import { ITEMS, WorldItems, ThrownCat, notebookIcon } from './items.js';
-import { Hamster, MemeGuy } from './npcs.js';
+import { Hamster } from './npcs.js';
 import { Cutscenes, ENDING_TITLES } from './cutscenes.js';
 import { Dialog, VERITY_TALK } from './dialog.js';
 
@@ -80,7 +80,6 @@ const dialog = new Dialog(audio);
 const ui = new UI();
 const worldItems = new WorldItems();
 const hamster = new Hamster(scene, level, nav, audio);
-const memeGuy = new MemeGuy(scene, level, nav, audio);
 const NOTEBOOK_ICON = notebookIcon();
 let cats = [];
 
@@ -142,9 +141,9 @@ function buildArrows() {
 const cut = new Cutscenes({
   scene, camera, level, nav, verity, audio, player, plight,
   setLights: (k) => setLights(k),
-  hideNpcs: (h) => { hamster.model.visible = !h; memeGuy.model.visible = !h; },
+  hideNpcs: (h) => { hamster.model.visible = !h; },
 });
-const seenEndings = () => { try { return JSON.parse(localStorage.getItem('verity_seen') || '[]'); } catch (e) { return []; } };
+const seenEndings = () => { try { return JSON.parse(sessionStorage.getItem('verity_seen') || '[]'); } catch (e) { return []; } };
 
 // ---------- состояние партии ----------
 const G = {
@@ -226,7 +225,6 @@ function newGame() {
   player.reset();
   verity.reset();
   hamster.reset();
-  memeGuy.reset();
   for (const c of cats) scene.remove(c.obj);
   cats = [];
   quiz.close();
@@ -642,7 +640,7 @@ function showEnding(kind) {
   $('skipHint').classList.add('hidden');
   try {
     const seen = seenEndings();
-    if (!seen.includes(kind)) { seen.push(kind); localStorage.setItem('verity_seen', JSON.stringify(seen)); }
+    if (!seen.includes(kind)) { seen.push(kind); sessionStorage.setItem('verity_seen', JSON.stringify(seen)); }
   } catch (e) { /* нет доступа */ }
   G.mode = 'end';
   if (kind === 'good') audio.playMusic('goodMusic');
@@ -809,8 +807,7 @@ function update(dt) {
       ui.toast('Предмет снова у тебя!');
     }
   }
-  if (memeGuy.update(dt) === 'meme') verity.hear(memeGuy.pos, CFG.NOISE_MEME);
-  pushOut(memeGuy.pos, 0.35); pushOut(hamster.pos, 0.35);
+  pushOut(hamster.pos, 0.35);
 
   verity.sight = !G.dark ? CFG.SIGHT_DIST : G.flashOn ? CFG.SIGHT_FLASH : CFG.SIGHT_DARK;
   if (G.mode !== 'event') {
@@ -856,6 +853,6 @@ requestAnimationFrame(frame);
 
 // Отладка: ?debug в адресе — доступ из консоли (window.VT)
 if (DEBUG) {
-  window.VT = { G, level, hamster, memeGuy, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook, setLights, setFlash,
+  window.VT = { G, level, hamster, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook, setLights, setFlash,
     tp(x, z, yaw) { player.pos.set(x, 0, z); if (yaw !== undefined) player.yaw = yaw; } };
 }

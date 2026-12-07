@@ -50,17 +50,6 @@ export class AudioSys {
     // необязательные файлы (вертолёт, взрыв, дверь) подгружаются позже, в катсценах
     const optional = ['goodHelicopter', 'goodExplosion', 'badDoorBreak'];
     for (const [k, p] of Object.entries(ASSETS.audio)) if (!optional.includes(k)) this.loading[k] = this.load(k, p);
-    this.loadMemes();
-  }
-
-  // meme_1.mp3, meme_2.mp3, ... — до первого отсутствующего
-  async loadMemes() {
-    this.memes = [];
-    for (let n = 1; n < 50; n++) {
-      const b = await this.load('meme' + n, ASSETS.memePattern(n));
-      if (!b) break;
-      this.memes.push('meme' + n);
-    }
   }
 
   makeNoise(sec) {
@@ -257,16 +246,6 @@ export class AudioSys {
   }
   seed() { // хрум семечки
     for (let i = 0; i < 3; i++) this.noise({ dur: 0.05, vol: 0.25, f: 3000, q: 1.5, delay: i * 0.09 });
-  }
-  meme(pos) { // случайный мемный звук; нет файлов — синтез
-    if (this.memes && this.memes.length) {
-      const k = this.memes[(Math.random() * this.memes.length) | 0];
-      if (this.playFile(k, { pos, vol: 1, ref: 5 })) return;
-    }
-    const r = (Math.random() * 3) | 0;
-    if (r === 0) [392, 370, 349, 311].forEach((f, i) => this.tone({ f, f2: f * 0.97, type: 'sawtooth', dur: i === 3 ? 0.9 : 0.3, vol: 0.18, delay: i * 0.32, pos, ref: 5 })); // грустный тромбон
-    else if (r === 1) this.tone({ f: 120, f2: 900, type: 'sine', dur: 0.5, vol: 0.35, pos, ref: 5 });                                                    // «бо-ой-нг»
-    else for (let i = 0; i < 3; i++) this.tone({ f: 466, type: 'sawtooth', dur: 0.22, vol: 0.25, delay: i * 0.26, pos, ref: 5 });                      // дудка
   }
 
   // гул ламп — тихий фон
