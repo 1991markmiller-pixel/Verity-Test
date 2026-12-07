@@ -16,21 +16,28 @@ export const CFG = {
   STAM_UNLOCK: 30,      // после нуля бег вернётся с 30%
   TIRED_TIME: 2.0,
 
-  VERITY_SPEED_MIN: 3.4,  // чуть быстрее шага
-  VERITY_SPEED_MAX: 5.0,  // чуть медленнее бега (RUN)
-  SENSE_MAX: 8,           // «чутьё» в начале: раз в 8 сек
-  SENSE_MIN: 3,           // в конце: раз в 3 сек
+  VERITY_SPEED_MIN: 3.0,  // как шаг игрока
+  VERITY_SPEED_MAX: 4.6,  // медленнее бега (RUN)
+  GOOD_SCALE: 0.83,       // размер доброй Verity (смайлик ≈1 м)
+  SENSE_MAX: 12,          // «чутьё» в начале: раз в 12 сек
+  SENSE_MIN: 6,           // в конце: раз в 6 сек
+  SENSE_R_MAX: 8,         // чутьё даёт не точку, а район: радиус в начале, м
+  SENSE_R_MIN: 4,         // радиус района в конце, м
+  SEARCH_TIME: 9,         // сколько секунд обыскивает район, потом бродит
   MISTAKES_CAP: 10,       // после стольких ошибок Verity на максимуме
-  SIGHT_DIST: 7,          // видит игрока напрямую на этом расстоянии
+  SIGHT_DIST: 7,          // видит игрока напрямую на этом расстоянии (при свете)
+  SIGHT_FLASH: 10,        // в темноте с включённым фонариком
+  SIGHT_DARK: 4,          // в темноте с выключенным фонариком
+  DARK: 0.13,             // яркость школы после того, как погас свет (0..1)
+  FLASH_POWER: 30,        // яркость фонарика
   CATCH_DIST: 1.05,
   DOOR_OPEN_TIME: 1.0,    // сколько Verity открывает дверь
   REPATH_MIN: 0.5,
 
   NOISE_DOOR: 18,         // радиусы, на которых Verity слышит шум
   NOISE_RUN: 14,
-  NOISE_COMPUTER: 24,
+  NOISE_COMPUTER: 12,     // ответы на компьютере
   NOISE_HAMSTER: 16,      // писк Хомяка
-  NOISE_MEME: 22,         // мемные звуки
 
   COMPUTERS: 10,
   QUESTIONS_PER_PC: 3,

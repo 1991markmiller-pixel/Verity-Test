@@ -13,8 +13,9 @@ import { part, merge } from './geo.js';
 import { lineClear } from './physics.js';
 import * as TX from './textures.js';
 import { ITEMS, WorldItems, ThrownCat, notebookIcon } from './items.js';
-import { Hamster, MemeGuy } from './npcs.js';
+import { Hamster } from './npcs.js';
 import { Cutscenes, ENDING_TITLES } from './cutscenes.js';
+import { Dialog, VERITY_TALK } from './dialog.js';
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,14 @@ const plight = new THREE.PointLight(0xffe2b8, 7, 10, 1.4);
 scene.add(amb, hemi, plight);
 const LIGHTS = [[amb, 0.75], [hemi, 1.1], [plight, 7]];
 
+// фонарик (после того как погас свет). Не в инвентаре, включается клавишей F.
+const flashlight = new THREE.SpotLight(0xfff0d8, 0, 22, 0.5, 0.55, 1.2);
+flashlight.position.set(0.18, -0.12, 0);
+const flashTarget = new THREE.Object3D();
+flashTarget.position.set(0.05, -0.3, -5);
+camera.add(flashlight, flashTarget);
+flashlight.target = flashTarget;
+
 let resOverride = null;
 function resize() {
   const h = resOverride || RES[settings.quality] || RES.retro;
@@ -67,10 +76,10 @@ const nav = new NavGraph(level);
 const player = new Player(camera, level, audio);
 const verity = new Verity(scene, level, nav, audio);
 const quiz = new Quiz(audio);
+const dialog = new Dialog(audio);
 const ui = new UI();
 const worldItems = new WorldItems();
 const hamster = new Hamster(scene, level, nav, audio);
-const memeGuy = new MemeGuy(scene, level, nav, audio);
 const NOTEBOOK_ICON = notebookIcon();
 let cats = [];
 
@@ -132,9 +141,9 @@ function buildArrows() {
 const cut = new Cutscenes({
   scene, camera, level, nav, verity, audio, player, plight,
   setLights: (k) => setLights(k),
-  hideNpcs: (h) => { hamster.model.visible = !h; memeGuy.model.visible = !h; },
+  hideNpcs: (h) => { hamster.model.visible = !h; },
 });
-const seenEndings = () => { try { return JSON.parse(localStorage.getItem('verity_seen') || '[]'); } catch (e) { return []; } };
+const seenEndings = () => { try { return JSON.parse(sessionStorage.getItem('verity_seen') || '[]'); } catch (e) { return []; } };
 
 // ---------- состояние партии ----------
 const G = {
@@ -216,16 +225,17 @@ function newGame() {
   player.reset();
   verity.reset();
   hamster.reset();
-  memeGuy.reset();
   for (const c of cats) scene.remove(c.obj);
   cats = [];
   quiz.close();
+  dialog.close();
   quiz.resetBank();
   Object.assign(G, {
     mode: 'play', time: 0, visited: 0, passed: 0, started: 0, timers: [],
     runNoiseT: 0, lightsOff: 0, screamT: 0, seatTarget: null, slot: 0, introPlayed: false,
-    inv: [null, null, null], notebookGiven: false,
+    inv: [null, null, null], notebookGiven: false, dark: false, talked: false,
   });
+  setFlash(false);
   refreshInv();
   setLights(1);
   resOverride = null; resize();
@@ -241,10 +251,21 @@ function newGame() {
   lockPointer();
 }
 
+// k — яркость 0..1; после превращения школа тёмная (CFG.DARK)
 function setLights(k) {
-  for (const [l, base] of LIGHTS) l.intensity = base * k;
-  level.lampMat.color.setScalar(k > 0.5 ? 1 : 0.08);
-  audio.setHum(k > 0.5 ? 1 : 0);
+  const m = k * (G.dark ? CFG.DARK : 1);
+  for (const [l, base] of LIGHTS) l.intensity = base * m;
+  if (G.dark) plight.intensity = 0;
+  level.lampMat.color.setScalar(m > 0.5 ? 1 : 0.08);
+  audio.setHum(m > 0.5 ? 1 : 0);
+  const fog = G.dark ? 0x040404 : FOG;
+  scene.fog.color.setHex(fog); scene.background.setHex(fog);
+  scene.fog.near = G.dark ? 3 : 6; scene.fog.far = G.dark ? 20 : 25;
+}
+
+function setFlash(on) {
+  G.flashOn = on;
+  flashlight.intensity = on ? CFG.FLASH_POWER : 0;
 }
 
 // ---------- захват мыши и пауза ----------
@@ -257,7 +278,7 @@ function lockPointer() {
   } catch (e) { ui.show('resume'); }
   // страховка: если браузер молча не захватил мышь
   setTimeout(() => {
-    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event', 'hamster'].includes(G.mode)
+    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)
       && $('pause').classList.contains('hidden')) ui.show('resume');
   }, 1500);
 }
@@ -266,13 +287,13 @@ document.addEventListener('pointerlockchange', () => {
   if (locked) {
     G.paused = false;
     ui.hideScreens();
-  } else if (['play', 'quiz', 'event', 'hamster'].includes(G.mode)) {
+  } else if (['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)) {
     G.paused = true;
     ui.show('pause');
   }
 });
 document.addEventListener('pointerlockerror', () => {
-  if (['play', 'quiz', 'event', 'hamster'].includes(G.mode)) ui.show('resume');
+  if (['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)) ui.show('resume');
 });
 $('resume').addEventListener('click', () => lockPointer());
 
@@ -292,6 +313,8 @@ function findInteract() {
     if (score < bestScore) { bestScore = score; best = obj; }
   };
   for (const d of level.doors) consider({ type: 'door', d }, d.x, 1.2, d.z, 2.4);
+  // добрую Verity можно один раз за игру расспросить
+  if (verity.phase === 'good' && !G.talked) consider({ type: 'verity' }, verity.pos.x, 0.5, verity.pos.z, 2.8);
   for (const c of computers) {
     if (!lineClear(ex, ez, c.sx + 0.25, c.sz, level.wallBoxes, 0)) continue;
     consider({ type: 'pc', c }, c.sx, c.sy, c.sz, 2.1);
@@ -314,6 +337,7 @@ function promptFor(it) {
     return it.d.isOpen ? '[E] Закрыть дверь' : '[E] Открыть дверь';
   }
   if (it.type === 'pc') return it.c.state === 'idle' ? '[E] Пройти тест' : 'Тест уже пройден';
+  if (it.type === 'verity') return '[E] Поговорить';
   if (it.type === 'item') return ITEMS[it.it.type].take;
   return '';
 }
@@ -337,6 +361,8 @@ function interact() {
     level.setDoor(d, !d.isOpen);
     audio.doorCreak({ x: d.x, y: 1.2, z: d.z }, false);
     verity.hear({ x: d.x, z: d.z }, CFG.NOISE_DOOR);
+  } else if (it.type === 'verity') {
+    startTalk();
   } else if (it.type === 'pc') {
     if (it.c.state !== 'idle') return;
     startComputer(it.c);
@@ -398,6 +424,19 @@ function giveNotebook() {
 function itemPrompt() {
   const t = G.inv[G.slot];
   return t ? ITEMS[t].use : '';
+}
+
+// ---------- разговор с доброй Verity (один раз за игру) ----------
+function startTalk() {
+  G.mode = 'talk';
+  G.talked = true; // возобновить разговор нельзя
+  player.seated = { lookX: verity.pos.x, lookY: 0.55, lookZ: verity.pos.z, sit: false };
+  ui.clearMessages();
+  dialog.open(VERITY_TALK, () => {
+    if (G.mode !== 'talk') return;
+    player.seated = null;
+    G.mode = 'play';
+  });
 }
 
 // ---------- Хомяк ----------
@@ -490,7 +529,12 @@ function transformation(c) {
     audio.distantSteps();     // вдали тяжёлые шаги
   });
   after(2.7, () => {
+    // свет больше не включится — дальше игрок с фонариком
+    G.dark = true;
     setLights(1);
+    setFlash(true);
+    audio.click();
+    after(0.6, () => ui.hint('Свет погас. [F] Фонарик', 5));
     G.glitchScreen = null;
     c.screen.draw(c.state);
     verity.becomeEvil(player.pos); // игрок превращения не видит
@@ -573,6 +617,8 @@ function finishGame(kind) {
     if (!(best <= G.time)) localStorage.setItem('verity_best', String(G.time));
   } catch (e) { /* нет доступа */ }
   G.mode = 'cutscene';
+  G.paused = false;  // катсцена идёт, даже если игра была на паузе
+  ui.hideScreens();
   G.endKind = kind;
   G.canSkip = seenEndings().includes(kind);
   quiz.close();
@@ -582,6 +628,7 @@ function finishGame(kind) {
   document.body.classList.add('cut');
   $('skipHint').classList.toggle('hidden', !G.canSkip);
   if (document.pointerLockElement) document.exitPointerLock();
+  if (G.dark) setFlash(true);
   cut.start(kind);
 }
 
@@ -593,7 +640,7 @@ function showEnding(kind) {
   $('skipHint').classList.add('hidden');
   try {
     const seen = seenEndings();
-    if (!seen.includes(kind)) { seen.push(kind); localStorage.setItem('verity_seen', JSON.stringify(seen)); }
+    if (!seen.includes(kind)) { seen.push(kind); sessionStorage.setItem('verity_seen', JSON.stringify(seen)); }
   } catch (e) { /* нет доступа */ }
   G.mode = 'end';
   if (kind === 'good') audio.playMusic('goodMusic');
@@ -610,6 +657,7 @@ function showEnding(kind) {
 function toMenu() {
   G.mode = 'menu';
   quiz.close();
+  dialog.close();
   cut.cleanup();
   audio.stopMusic();
   audio.stopAll();
@@ -631,6 +679,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (G.paused) return;
+  if (G.mode === 'talk') { dialog.key(e.code); return; }
   if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) {
     if (e.code === 'Digit1' || e.code === 'Numpad1') quiz.key(0);
     if (e.code === 'Digit2' || e.code === 'Numpad2') quiz.key(1);
@@ -639,6 +688,7 @@ window.addEventListener('keydown', (e) => {
   if (G.mode !== 'play') return;
   if (e.code === 'KeyE') interact();
   if (e.code === 'KeyQ') useNotebook();
+  if (e.code === 'KeyF' && G.dark) { setFlash(!G.flashOn); audio.click(); }
   if (e.code === 'Digit1') selectSlot(0);
   if (e.code === 'Digit2') selectSlot(1);
   if (e.code === 'Digit3') selectSlot(2);
@@ -647,13 +697,15 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 document.addEventListener('mousemove', (e) => {
   if (G.paused || (document.pointerLockElement !== canvas && !DEBUG)) return;
-  if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.moveCursor(e.movementX, e.movementY);
+  if (G.mode === 'talk') dialog.moveCursor(e.movementX, e.movementY);
+  else if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.moveCursor(e.movementX, e.movementY);
   else if (G.mode === 'play') player.look(e.movementX, e.movementY, settings.sens / 6);
 });
 document.addEventListener('mousedown', (e) => {
   if (G.paused || document.pointerLockElement !== canvas) return;
   if (e.button !== 0) return;
-  if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.click();
+  if (G.mode === 'talk') dialog.click();
+  else if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) quiz.click();
   else if (G.mode === 'play') useItem();
 });
 window.addEventListener('wheel', (e) => {
@@ -728,6 +780,7 @@ function update(dt) {
   level.updateDoors(dt);
   level.updateRoomVisibility(player.pos.x, player.pos.z);
   quiz.update(dt);
+  dialog.update(dt);
   if (G.glitchScreen) G.glitchScreen.screen.draw('glitch');
   for (const c of computers) if (c.state === 'idle' && c.room.group.visible) c.screen.draw('idle', G.time);
 
@@ -738,7 +791,7 @@ function update(dt) {
     if (r === 'hit') {
       verity.stunned = 5;
       audio.hiss({ x: verity.pos.x, y: 1.5, z: verity.pos.z });
-      ui.toast('Есть попадание! Verity замерла');
+      ui.toast('Есть пробитие!');
     }
   }
   cats = cats.filter(c => !c.done);
@@ -754,9 +807,9 @@ function update(dt) {
       ui.toast('Предмет снова у тебя!');
     }
   }
-  if (memeGuy.update(dt) === 'meme') verity.hear(memeGuy.pos, CFG.NOISE_MEME);
-  pushOut(memeGuy.pos, 0.35); pushOut(hamster.pos, 0.35);
+  pushOut(hamster.pos, 0.35);
 
+  verity.sight = !G.dark ? CFG.SIGHT_DIST : G.flashOn ? CFG.SIGHT_FLASH : CFG.SIGHT_DARK;
   if (G.mode !== 'event') {
     const res = verity.update(dt, player, G.time);
     if (res === 'caught') { startScream(); return; }
@@ -800,6 +853,6 @@ requestAnimationFrame(frame);
 
 // Отладка: ?debug в адресе — доступ из консоли (window.VT)
 if (DEBUG) {
-  window.VT = { G, level, hamster, memeGuy, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook,
+  window.VT = { G, level, hamster, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook, setLights, setFlash,
     tp(x, z, yaw) { player.pos.set(x, 0, z); if (yaw !== undefined) player.yaw = yaw; } };
 }

@@ -95,21 +95,57 @@ export function buildEvilVerity() {
   return root;
 }
 
-// Анимация походки злой Verity
+// Анимация походки злой Verity: «сломанная кукла». Поза меняется рывками
+// (без плавного перехода), иногда замирает на долю секунды; голова и плечи
+// дёргаются невпопад с шагами.
 export function animateEvil(model, dt, moveSpeed) {
   const u = model.userData;
   u.t += dt;
-  u.phase += moveSpeed * dt * 2.1;
+  u.phase += moveSpeed * dt * 1.9;
   const sw = Math.min(1, moveSpeed / 3);
   const s = Math.sin(u.phase);
-  for (let i = 0; i < 2; i++) {
-    const k = i === 0 ? 1 : -1;
-    u.legs[i].hip.rotation.x = s * 0.55 * k * sw;
-    u.legs[i].knee.rotation.x = Math.max(0, Math.sin(u.phase + (k > 0 ? 0 : Math.PI) + 1.2)) * 0.8 * sw;
-    u.arms[i].shoulder.rotation.x = -s * 0.4 * k * sw + Math.sin(u.t * 1.3 + i) * 0.04;
-    u.arms[i].elbow.rotation.x = -0.15 - 0.2 * sw;
+  if (!u.pose) u.pose = { hold: 0 };
+  const P = u.pose;
+  P.hold -= dt;
+  if (P.hold <= 0 || sw === 0) {
+    // новый «кадр» позы
+    P.hold = sw === 0 ? 0 : 0.07 + Math.random() * 0.11;
+    if (Math.random() < 0.07 * sw) P.hold += 0.2 + Math.random() * 0.25; // замирает посреди шага
+    const jerk = () => (Math.random() - 0.5) * sw;
+    P.legs = [0, 1].map(i => {
+      const k = i === 0 ? 1 : -1;
+      return {
+        hx: s * 0.65 * k * sw,
+        kx: Math.max(0, Math.sin(u.phase + (k > 0 ? 0 : Math.PI) + 1.2)) * 1.0 * sw,
+      };
+    });
+    P.arms = [0, 1].map(i => {
+      const k = i === 0 ? 1 : -1;
+      return {
+        sx: -s * 0.45 * k * sw - 0.1 * sw + jerk() * 0.5,
+        sz: 0.08 * k + (Math.random() < 0.12 * sw ? 0.5 * k : 0.06 * k * sw), // плечо вдруг дёргается вверх
+        ex: -0.15 - (0.2 + Math.random() * 0.5) * sw,
+      };
+    });
+    P.rz = jerk() * 0.12;
+    P.y = Math.random() * 0.04 * sw;
+    // голова: то застывает под неестественным углом, то резко дёргается
+    if (Math.random() < 0.3 || sw === 0) {
+      P.hz = sw === 0 ? Math.sin(u.t * 0.9) * 0.16 : (Math.random() - 0.5) * 0.9;
+      P.hx = -0.18 + (sw === 0 ? 0 : (Math.random() - 0.5) * 0.45);
+    }
   }
-  // жуткое покачивание головы
-  u.head.rotation.z = Math.sin(u.t * 0.9) * 0.16 + (Math.random() < 0.01 ? (Math.random() - 0.5) * 0.4 : 0);
+  for (let i = 0; i < 2; i++) {
+    u.legs[i].hip.rotation.x = P.legs[i].hx;
+    u.legs[i].hip.rotation.z = 0;
+    u.legs[i].knee.rotation.x = P.legs[i].kx;
+    u.arms[i].shoulder.rotation.x = P.arms[i].sx;
+    u.arms[i].shoulder.rotation.z = P.arms[i].sz;
+    u.arms[i].elbow.rotation.x = P.arms[i].ex;
+  }
+  model.rotation.z = P.rz;
+  model.position.y = P.y;
+  u.head.rotation.z = P.hz;
+  u.head.rotation.x = P.hx;
   return s;
 }

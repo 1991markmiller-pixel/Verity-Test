@@ -74,6 +74,16 @@
   #quiz.hamster .opt.right { background: #1d7a3a; border-color: #7dff9e; }
   #quiz.hamster .opt.wrong { background: #8a1f1f; border-color: #ff7d7d; }
   #quiz.broken { background: #1a0b2a; color: #e7b0ff; }
+  /* ---------- разговор с Verity ---------- */
+  #dialog { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); width: min(720px, 80vw); z-index: 12;
+    background: rgba(20,18,8,.92); border: 3px solid #e6c41f; box-shadow: 0 0 0 4px #5a4a08; padding: 18px 24px; }
+  #dialog .d-name { color: #e6c41f; font-size: 14px; letter-spacing: 2px; margin-bottom: 10px; }
+  #dialog .d-text { font-size: 26px; color: #fff; min-height: 36px; margin-bottom: 16px; }
+  #dialog .d-text.empty::before { content: "…"; opacity: .5; }
+  #dialog .d-opt { font: inherit; font-size: 20px; width: 100%; text-align: left; padding: 10px 14px; color: #fff;
+    background: #3a3210; border: 2px solid #b89a20; cursor: pointer; }
+  #dialog .d-opt .k { display: inline-block; border: 2px solid #e6c41f; padding: 0 6px; margin-right: 10px; font-size: 15px; }
+  #dialog .d-opt.hover { background: #5a4c14; }
   #quiz.broken .opt { background: #3a1240; border-color: #c46bff; }
   #quiz.glitching { animation: qglitch .09s steps(2) infinite; }
   @keyframes qglitch {
@@ -159,6 +169,11 @@
   </div>
   <div class="q-fb"></div>
 </div>
+<div id="dialog" class="hidden">
+  <div class="d-name">VERITY</div>
+  <div class="d-text"></div>
+  <button class="d-opt"><span class="k">1</span><span class="t"></span></button>
+</div>
 <div id="qcursor" class="hidden"></div>
 
 <div id="fx">
@@ -178,7 +193,7 @@
   <button class="btn" id="bSettings">Настройки</button>
   <div class="controls">
     WASD — ходить · Мышь — смотреть · Shift — бежать · E — действие<br>
-    1/2/3 или колёсико — ячейка · ЛКМ — использовать · Q — тетрадь · Esc — пауза<br>
+    1/2/3 или колёсико — ячейка · ЛКМ — использовать · Q — тетрадь · F — фонарик · Esc — пауза<br>
     В тесте: 1 / 2 или клик
   </div>
 </div>
