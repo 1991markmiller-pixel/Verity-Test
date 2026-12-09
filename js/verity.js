@@ -151,7 +151,9 @@ export class Verity {
     this.senseTimer -= dt;
     if (this.senseTimer <= 0) {
       this.senseTimer = this.senseInterval;
-      this.senseArea(player.pos);
+      const h = player.hidden;
+      if (h && h.seen) this.setTarget(h.front);   // видела, куда ты спрятался
+      else this.senseArea(player.pos);
     }
     if (this.search) this.search.t -= dt;
     this.repathCd -= dt;
@@ -163,7 +165,7 @@ export class Verity {
       this.doorTimer -= dt;
     } else {
       // видит игрока рядом — идёт прямо на него
-      this.seesPlayer = this.canSee(player.pos, this.sight);
+      this.seesPlayer = !player.hidden && this.canSee(player.pos, this.sight);
       if (this.seesPlayer) {
         this.lastKnown = { x: player.pos.x, z: player.pos.z };
         this.wandering = false; this.searching = false;
@@ -225,6 +227,12 @@ export class Verity {
 
     // поймала?
     const pd = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
+    if (player.hidden) {
+      // в шкафчике: вытаскивает, только если видела, как игрок туда залез
+      const h = player.hidden;
+      if (h.seen && this.stunned <= 0 && Math.hypot(h.front.x - this.pos.x, h.front.z - this.pos.z) < CFG.LOCKER_CATCH) return 'caught';
+      return null;
+    }
     if (pd < CFG.CATCH_DIST && this.stunned <= 0 && this.canSee(player.pos, CFG.CATCH_DIST + 0.1)) return 'caught';
     return null;
   }

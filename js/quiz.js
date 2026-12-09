@@ -107,9 +107,10 @@ export class Quiz {
   // opts: { number, questions, glitchLast, onAnswer(correct), onDone(correctCount) }
   open(opts) {
     this.o = opts;
-    this.qi = 0; this.good = 0;
-    this.active = true; this.locked = false;
+    this.qi = opts.startQi || 0; this.good = opts.startGood || 0;
+    this.active = true; this.locked = false; this.finished = false;
     this.el.classList.remove('hidden', 'glitching', 'q-pass', 'q-fail', 'hamster');
+    this.el.classList.toggle('canstand', !!opts.canStand);
     if (opts.cls) this.el.classList.add(opts.cls);
     this.cx = window.innerWidth / 2; this.cy = window.innerHeight * 0.62;
     this.cursor.classList.remove('hidden');
@@ -160,6 +161,9 @@ export class Quiz {
     }
   }
 
+  // можно ли встать: не во время ответа и не на итоговом экране
+  canLeave() { return this.active && this.o.canStand && !this.locked && !this.finished; }
+
   key(k) { if (this.active && (k === 0 || k === 1)) this.answer(k); }
 
   moveCursor(dx, dy) {
@@ -196,6 +200,7 @@ export class Quiz {
       if (!this.active) return;
       this.qi++;
       if (this.qi < this.o.questions.length) { this.show(); return; }
+      this.finished = true;
       if (this.o.glitchLast || this.o.noSummary) { this.o.onDone(this.good); return; }
       const pass = this.good >= 2;
       this.el.classList.add(pass ? 'q-pass' : 'q-fail');

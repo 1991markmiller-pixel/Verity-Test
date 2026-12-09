@@ -234,7 +234,11 @@ function newGame() {
     mode: 'play', time: 0, visited: 0, passed: 0, started: 0, timers: [],
     runNoiseT: 0, lightsOff: 0, screamT: 0, seatTarget: null, slot: 0, introPlayed: false,
     inv: [null, null, null], notebookGiven: false, dark: false, talked: false,
+    locker: null, quizPc: null, beatT: 0,
   });
+  player.hidden = null;
+  $('lockerView').classList.add('hidden');
+  setDanger(0);
   setFlash(false);
   refreshInv();
   setLights(1);
@@ -278,7 +282,7 @@ function lockPointer() {
   } catch (e) { ui.show('resume'); }
   // страховка: если браузер молча не захватил мышь
   setTimeout(() => {
-    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)
+    if (G.paused && document.pointerLockElement !== canvas && ['play', 'quiz', 'event', 'hamster', 'talk', 'hide'].includes(G.mode)
       && $('pause').classList.contains('hidden')) ui.show('resume');
   }, 1500);
 }
@@ -287,13 +291,13 @@ document.addEventListener('pointerlockchange', () => {
   if (locked) {
     G.paused = false;
     ui.hideScreens();
-  } else if (['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)) {
+  } else if (['play', 'quiz', 'event', 'hamster', 'talk', 'hide'].includes(G.mode)) {
     G.paused = true;
     ui.show('pause');
   }
 });
 document.addEventListener('pointerlockerror', () => {
-  if (['play', 'quiz', 'event', 'hamster', 'talk'].includes(G.mode)) ui.show('resume');
+  if (['play', 'quiz', 'event', 'hamster', 'talk', 'hide'].includes(G.mode)) ui.show('resume');
 });
 $('resume').addEventListener('click', () => lockPointer());
 
@@ -319,6 +323,7 @@ function findInteract() {
     if (!lineClear(ex, ez, c.sx + 0.25, c.sz, level.wallBoxes, 0)) continue;
     consider({ type: 'pc', c }, c.sx, c.sy, c.sz, 2.1);
   }
+  for (const l of level.lockers) consider({ type: 'locker', l }, l.x, 1.2, l.z, 2.0);
   for (const it of worldItems.list) {
     if (!it.parent.visible) continue;
     if (!lineClear(ex, ez, it.x, it.z, level.wallBoxes, 0)) continue;
@@ -336,8 +341,9 @@ function promptFor(it) {
     }
     return it.d.isOpen ? '[E] Закрыть дверь' : '[E] Открыть дверь';
   }
-  if (it.type === 'pc') return it.c.state === 'idle' ? '[E] Пройти тест' : 'Тест уже пройден';
+  if (it.type === 'pc') return it.c.state === 'idle' ? (it.c.partial ? '[E] Продолжить тест' : '[E] Пройти тест') : 'Тест уже пройден';
   if (it.type === 'verity') return '[E] Поговорить';
+  if (it.type === 'locker') return '[E] Спрятаться в шкафчик';
   if (it.type === 'item') return ITEMS[it.it.type].take;
   return '';
 }
@@ -363,6 +369,8 @@ function interact() {
     verity.hear({ x: d.x, z: d.z }, CFG.NOISE_DOOR);
   } else if (it.type === 'verity') {
     startTalk();
+  } else if (it.type === 'locker') {
+    hideIn(it.l);
   } else if (it.type === 'pc') {
     if (it.c.state !== 'idle') return;
     startComputer(it.c);
@@ -439,6 +447,44 @@ function startTalk() {
   });
 }
 
+// ---------- опасность за компьютером ----------
+function setDanger(k) {
+  const q = $('quiz');
+  q.style.setProperty('--danger', k.toFixed(2));
+  q.classList.toggle('danger', k > 0);
+}
+
+// ---------- шкафчики ----------
+// Правило: спрятался незаметно — Verity пройдёт мимо.
+// Видела, как ты залез, — придёт и вытащит.
+function hideIn(l) {
+  G.mode = 'hide';
+  G.locker = l;
+  const seen = verity.phase === 'evil' && verity.canSee(player.pos, verity.sight);
+  player.hidden = { seen, front: l.front };
+  if (seen) verity.setTarget(l.front);
+  G.seatTarget = { x: l.inside.x, z: l.inside.z };
+  player.seated = { lookX: l.x + l.nx * 4, lookY: CFG.EYE - 0.1, lookZ: l.z + l.nz * 4, sit: false };
+  level.swingLocker(l, 0.25);
+  audio.locker();
+  ui.clearMessages();
+  // изнутри дверцу не рисуем — смотрим сквозь щели (их рисует экран поверх)
+  after(0.45, () => { if (G.locker === l) { $('lockerView').classList.remove('hidden'); l.pivot.visible = false; } });
+}
+
+function leaveLocker(silent = false) {
+  const l = G.locker;
+  if (!l) return;
+  G.locker = null;
+  l.pivot.visible = true;
+  player.hidden = null;
+  player.seated = null;
+  G.seatTarget = null;
+  player.pos.set(l.front.x - l.nx * 0.15, 0, l.front.z - l.nz * 0.15);
+  $('lockerView').classList.add('hidden');
+  if (!silent) { level.swingLocker(l, 0.3); audio.locker(); G.mode = 'play'; }
+}
+
 // ---------- Хомяк ----------
 function startHamsterTalk() {
   G.mode = 'hamster';
@@ -474,21 +520,30 @@ function startHamsterTalk() {
 
 function startComputer(c) {
   G.mode = 'quiz';
-  G.started++;
-  const n = G.started;
+  // вернулся к недорешённому тесту — продолжаем с того же вопроса
+  const part = c.partial; c.partial = null;
+  if (!part) G.started++;
+  const n = part ? part.number : G.started;
   const first = n === 1;
-  const qs = quiz.makeQuestions(tierForComputer(n), first ? 2 : 3);
-  if (first) qs.push({ prompt: '', word: '', options: ['', ''], correct: -1 });
+  let qs = part ? part.questions : quiz.makeQuestions(tierForComputer(n), first ? 2 : 3);
+  if (first && !part) qs.push({ prompt: '', word: '', options: ['', ''], correct: -1 });
   c.state = 'busy'; c.screen.draw('busy');
+  G.quizPc = c;
   G.seatTarget = { x: c.seatX, z: c.seatZ };
   player.seated = { lookX: c.sx, lookY: c.sy, lookZ: c.sz };
   ui.clearMessages();
   quiz.open({
     number: n, questions: qs, glitchLast: first,
+    startQi: part ? part.qi : 0, startGood: part ? part.good : 0,
+    canStand: !first,
     onAnswer: (ok) => {
       audio.click();
-      verity.hear(player.pos, CFG.NOISE_COMPUTER);
-      if (!ok) verity.addMistake();
+      // правильный ответ тихий; ошибка громко пищит — её слышит Verity
+      if (!ok) {
+        if (verity.phase === 'evil') audio.alarm();
+        verity.hear(player.pos, CFG.NOISE_COMPUTER);
+        verity.addMistake();
+      }
     },
     onDone: (good) => finishComputer(c, good, first),
   });
@@ -507,7 +562,19 @@ function finishComputer(c, good, first) {
   checkAllDone();
 }
 
+// встать из-за компьютера посреди теста (S): решённые вопросы сохраняются
+function leaveComputer() {
+  const c = G.quizPc;
+  if (!c || !quiz.canLeave()) return;
+  c.partial = { number: quiz.o.number, questions: quiz.o.questions, qi: quiz.qi, good: quiz.good };
+  c.state = 'idle';
+  audio.click();
+  standUp();
+}
+
 function standUp() {
+  G.quizPc = null;
+  setDanger(0);
   quiz.close();
   player.seated = null;
   G.seatTarget = null;
@@ -680,9 +747,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (G.paused) return;
   if (G.mode === 'talk') { dialog.key(e.code); return; }
+  if (G.mode === 'hide') { if (e.code === 'KeyE') leaveLocker(); return; }
   if ((G.mode === 'quiz' || G.mode === 'hamster') && quiz.active) {
     if (e.code === 'Digit1' || e.code === 'Numpad1') quiz.key(0);
     if (e.code === 'Digit2' || e.code === 'Numpad2') quiz.key(1);
+    if (e.code === 'KeyS' && G.mode === 'quiz') leaveComputer();
     return;
   }
   if (G.mode !== 'play') return;
@@ -809,10 +878,18 @@ function update(dt) {
   }
   pushOut(hamster.pos, 0.35);
 
+  // за компьютером: Verity близко — экран дёргается, слышно сердце
+  if (G.mode === 'quiz' && verity.phase === 'evil') {
+    const d = Math.hypot(verity.pos.x - player.pos.x, verity.pos.z - player.pos.z);
+    const k = Math.max(0, Math.min(1, (CFG.DANGER_DIST - d) / (CFG.DANGER_DIST - 2)));
+    setDanger(k);
+    G.beatT -= dt;
+    if (k > 0 && G.beatT <= 0) { G.beatT = 1.1 - k * 0.65; audio.heartbeat(0.35 + k * 0.65); }
+  }
   verity.sight = !G.dark ? CFG.SIGHT_DIST : G.flashOn ? CFG.SIGHT_FLASH : CFG.SIGHT_DARK;
   if (G.mode !== 'event') {
     const res = verity.update(dt, player, G.time);
-    if (res === 'caught') { startScream(); return; }
+    if (res === 'caught') { if (G.locker) leaveLocker(true); startScream(); return; }
   }
 
   // интерфейс
@@ -853,6 +930,6 @@ requestAnimationFrame(frame);
 
 // Отладка: ?debug в адресе — доступ из консоли (window.VT)
 if (DEBUG) {
-  window.VT = { G, level, hamster, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, cut, finishGame, showEnding, giveNotebook, setLights, setFlash,
+  window.VT = { G, level, hamster, worldItems, refreshInv, useItem, cats: () => cats, nav, player, verity, quiz, computers: () => computers, camera, renderer, scene, newGame, startScream, interact, startComputer, cut, finishGame, showEnding, giveNotebook, setLights, setFlash,
     tp(x, z, yaw) { player.pos.set(x, 0, z); if (yaw !== undefined) player.yaw = yaw; } };
 }

@@ -230,6 +230,20 @@ export function ribsTex() {
 }
 
 // Экран компьютера (своя текстура у каждого компьютера)
+// Дверца шкафчика: крашеный металл, щели-вентиляция сверху
+export function lockerTex() {
+  const c = canvas(32, 96);
+  const g = c.getContext('2d');
+  const r = rng(77);
+  g.fillStyle = '#4c5d58'; g.fillRect(0, 0, 32, 96);
+  speckle(g, 32, 96, r, 260, ['#56685f', '#43524d', '#5c6b62', '#3a4743']);
+  g.fillStyle = '#2b3532'; g.fillRect(0, 0, 32, 2); g.fillRect(0, 94, 32, 2); g.fillRect(0, 0, 2, 96); g.fillRect(30, 0, 2, 96);
+  for (let i = 0; i < 6; i++) { g.fillStyle = '#0c0f0e'; g.fillRect(7, 10 + i * 4, 18, 2); g.fillStyle = '#6e7f76'; g.fillRect(7, 12 + i * 4, 18, 1); }
+  g.fillStyle = '#9a9a8a'; g.fillRect(24, 50, 3, 8);           // ручка
+  g.fillStyle = '#6b4a2e'; for (let i = 0; i < 14; i++) g.fillRect((r() * 30) | 0, 60 + ((r() * 34) | 0), 2, 1); // ржавчина
+  return toTexture(c, { repeat: false });
+}
+
 export function makeScreen() {
   const c = canvas(64, 48);
   const tex = toTexture(c, { repeat: false });

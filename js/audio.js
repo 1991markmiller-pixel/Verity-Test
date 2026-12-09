@@ -155,6 +155,20 @@ export class AudioSys {
     this.tone({ f: 150, type: 'sawtooth', dur: 0.4, vol: 0.2 });
     this.tone({ f: 155, type: 'square', dur: 0.4, vol: 0.12 });
   }
+  alarm() { // ошибка на компьютере — громкий «бзз», его слышит Verity
+    for (let i = 0; i < 3; i++) {
+      this.tone({ f: 220, type: 'square', dur: 0.16, vol: 0.22, delay: i * 0.2 });
+      this.tone({ f: 233, type: 'sawtooth', dur: 0.16, vol: 0.14, delay: i * 0.2 });
+    }
+  }
+  heartbeat(v) { // сердцебиение, v — громкость 0..1
+    this.tone({ f: 62, f2: 40, dur: 0.14, vol: 0.5 * v });
+    this.tone({ f: 55, f2: 36, dur: 0.16, vol: 0.38 * v, delay: 0.19 });
+  }
+  locker() { // металлическая дверца шкафчика
+    this.tone({ f: 420, f2: 300, type: 'square', dur: 0.07, vol: 0.09 });
+    this.noise({ dur: 0.09, vol: 0.14, f: 2400, q: 3 });
+  }
   pcDone(pass) {
     if (pass) [523, 659, 784].forEach((f, i) => this.tone({ f, type: 'square', dur: 0.15, vol: 0.1, delay: i * 0.1 }));
     else [300, 220].forEach((f, i) => this.tone({ f, type: 'sawtooth', dur: 0.25, vol: 0.14, delay: i * 0.18 }));

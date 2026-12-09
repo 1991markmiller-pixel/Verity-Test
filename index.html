@@ -64,6 +64,23 @@
   .opt.right { background: #1d7a3a; border-color: #7dff9e; }
   .opt.wrong { background: #8a1f1f; border-color: #ff7d7d; }
   .q-fb { min-height: 26px; margin-top: 14px; font-size: 20px; font-weight: bold; }
+  .q-stand { display: none; margin-top: 10px; font-size: 14px; opacity: .7; }
+  #quiz.canstand .q-stand { display: block; }
+  #quiz.q-pass .q-stand, #quiz.q-fail .q-stand { visibility: hidden; }
+  /* Verity рядом: экран дёргается и краснеет */
+  #quiz.danger { animation: qshake calc(0.5s - var(--danger) * 0.38s) steps(2) infinite;
+    box-shadow: 0 0 0 4px #6d6853, 0 0 calc(30px + var(--danger) * 90px) rgba(255,30,30,calc(var(--danger) * .8)), inset 0 0 40px rgba(0,0,0,.6); }
+  #quiz.danger .q-stand { opacity: 1; color: #ff8a8a; }
+  @keyframes qshake { 0% { transform: translate(-50%, -50%); } 50% { transform: translate(calc(-50% + var(--danger) * 4px), calc(-50% - var(--danger) * 3px)); } }
+  /* вид из шкафчика: темно, видно только сквозь щели */
+  #lockerView { position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    background:
+      linear-gradient(90deg, #000 0 30%, transparent 36% 64%, #000 70%),
+      repeating-linear-gradient(0deg, #000 0 26px, rgba(0,0,0,.25) 26px 38px); }
+  #lockerView::before { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(#000 0 28%, transparent 30% 62%, #000 64%); }
+  #lockerView .lv-hint { position: absolute; left: 0; right: 0; bottom: 9vh; text-align: center;
+    color: #cfcfcf; font-size: 16px; text-shadow: 0 0 4px #000; }
   #quiz.q-pass .q-prompt { color: #7dff9e; font-size: 28px; font-weight: bold; }
   #quiz.q-fail .q-prompt { color: #ff7d7d; font-size: 28px; font-weight: bold; }
   #quiz.q-pass .q-opts, #quiz.q-fail .q-opts { visibility: hidden; }
@@ -168,7 +185,9 @@
     <button class="opt"><span class="k">2</span><span class="t"></span></button>
   </div>
   <div class="q-fb"></div>
+  <div class="q-stand">[S] Встать (решённые вопросы сохранятся)</div>
 </div>
+<div id="lockerView" class="hidden"><div class="lv-hint">[E] Выйти из шкафчика</div></div>
 <div id="dialog" class="hidden">
   <div class="d-name">VERITY</div>
   <div class="d-text"></div>

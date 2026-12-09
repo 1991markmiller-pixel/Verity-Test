@@ -63,6 +63,7 @@ export class Level {
     this.buildRooms();
     this.buildLamps();
     this.buildSigns();
+    this.buildLockers();
     this.colliders = [...this.wallBoxes, ...this.furnBoxes, ...this.doors.map(d => d.box)];
   }
 
@@ -248,6 +249,12 @@ export class Level {
         d.pivot.rotation.y = d.baseRot + d.openRot * d.angle;
       }
     }
+    for (const l of this.lockers) {
+      if (l.target > 0 && l.angle >= l.target - 0.01) { l.hold -= dt; if (l.hold <= 0) l.target = 0; }
+      const k = Math.min(1, dt * 9);
+      l.angle += (l.target - l.angle) * k;
+      l.pivot.rotation.y = -l.angle;
+    }
   }
 
   resetDoors() {
@@ -255,6 +262,7 @@ export class Level {
       d.isOpen = false; d.target = 0; d.angle = 0; d.box.off = false;
       d.pivot.rotation.y = d.baseRot;
     }
+    for (const l of this.lockers) { l.angle = 0; l.target = 0; l.pivot.rotation.y = 0; l.pivot.visible = true; }
   }
 
   // ---------- кабинеты ----------
@@ -363,6 +371,46 @@ export class Level {
       r.group.add(rim);
     }
   }
+
+  // ---------- шкафчики (в них можно спрятаться) ----------
+  buildLockers() {
+    const W = 0.62, D = 0.5, H = 1.95, T = 0.1;
+    // стена и куда смотрит дверца (nx, nz)
+    const spots = [
+      [5, 8, 0, 1], [21, 8, 0, 1], [40, 8, 0, 1],          // коридор H1, северная стена
+      [13, 22, 0, -1], [32, 22, 0, -1], [48, 22, 0, -1],   // коридор H2, южная стена
+      [27, 4, 1, 0], [27, 26, 1, 0],                       // коридор V1
+      [57, 4, -1, 0], [57, 15, -1, 0],                     // коридор V2
+      [0, 3, 1, 0],                                        // коридор V0
+    ];
+    const bodyMat = lambert({ color: 0x3f4d49 });
+    const doorMat = lambert({ map: TX.lockerTex() });
+    const bodyGeo = new THREE.BoxGeometry(W, H, D);
+    const doorGeo = new THREE.BoxGeometry(W - 0.04, H - 0.06, 0.03);
+    doorGeo.translate((W - 0.04) / 2, 0, 0);
+    this.lockers = [];
+    for (const [wx, wz, nx, nz] of spots) {
+      const cx = wx + nx * (T + D / 2), cz = wz + nz * (T + D / 2);
+      const g = new THREE.Group();
+      g.position.set(cx, 0, cz);
+      g.rotation.y = Math.atan2(nx, nz);              // локальная +z смотрит в коридор
+      const body = new THREE.Mesh(bodyGeo, bodyMat); body.position.y = H / 2; g.add(body);
+      const pivot = new THREE.Group(); pivot.position.set(-(W - 0.04) / 2, H / 2, D / 2 + 0.016); g.add(pivot);
+      pivot.add(new THREE.Mesh(doorGeo, doorMat));
+      this.scene.add(g);
+      const hw = nx ? D / 2 : W / 2, hd = nz ? D / 2 : W / 2;
+      const box = { x0: cx - hw, x1: cx + hw, z0: cz - hd, z1: cz + hd };
+      this.furnBoxes.push(box);
+      this.lockers.push({
+        x: cx, z: cz, nx, nz, pivot, box, angle: 0, target: 0,
+        inside: { x: cx + nx * 0.05, z: cz + nz * 0.05 },  // где стоит игрок внутри
+        front: { x: cx + nx * 0.75, z: cz + nz * 0.75 },   // точка перед дверцей
+      });
+    }
+  }
+
+  // дверца шкафчика: open — открыть, потом сама закроется через hold сек
+  swingLocker(l, hold = 0.35) { l.target = 1.3; l.hold = hold; }
 
   // ---------- таблички ----------
   buildSigns() {
